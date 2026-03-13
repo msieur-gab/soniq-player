@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Soniq Lab — Sonic Sankey</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #0e0e10; color: #e8e6e3;
+    height: 100vh; overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    touch-action: none;
+  }
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: 9999;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    background-repeat: repeat; background-size: 256px 256px; opacity: 0.4;
+  }
+
+  .top-bar {
+    display: flex; align-items: center; gap: 16px;
+    padding: 16px 24px; border-bottom: 1px solid #1e1e22;
+  }
+  .top-bar a { color: #6e6d6a; text-decoration: none; font-size: 13px; transition: color 0.2s; }
+  .top-bar a:hover { color: #e8e6e3; }
+  .top-bar h1 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; font-size: 20px; }
+  .top-bar .status { font-size: 12px; color: #6e6d6a; margin-left: auto; }
+
+  /* Search */
+  .search-wrap { position: relative; flex: 1; max-width: 340px; }
+  .search-wrap input {
+    width: 100%; padding: 7px 12px;
+    background: #1a1a1e; border: 1px solid #2a2a2e; border-radius: 6px;
+    color: #e8e6e3; font-family: inherit; font-size: 12px; outline: none;
+  }
+  .search-wrap input:focus { border-color: #4a4a4e; }
+  .search-wrap input::placeholder { color: #4a4a4a; }
+  .search-results {
+    position: absolute; top: 100%; left: 0; right: 0;
+    background: #1a1a1e; border: 1px solid #2a2a2e; border-top: none;
+    border-radius: 0 0 6px 6px;
+    max-height: 300px; overflow-y: auto; z-index: 200; display: none;
+  }
+  .search-results.open { display: block; }
+  .search-results::-webkit-scrollbar { width: 4px; }
+  .search-results::-webkit-scrollbar-thumb { background: #2a2a2e; border-radius: 2px; }
+  .sr-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 12px; cursor: pointer; transition: background 0.1s;
+    border-bottom: 1px solid #222226;
+  }
+  .sr-item:last-child { border-bottom: none; }
+  .sr-item:hover { background: rgba(196,112,75,0.08); }
+  .sr-name { font-size: 12px; flex: 1; }
+  .sr-count { font-size: 10px; color: #5a5a58; }
+
+  /* Artist chips */
+  .artist-bar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 24px; border-bottom: 1px solid #1e1e22;
+    overflow-x: auto; min-height: 44px; flex-shrink: 0;
+  }
+  .artist-bar::-webkit-scrollbar { height: 3px; }
+  .artist-bar::-webkit-scrollbar-thumb { background: #2a2a2e; border-radius: 2px; }
+  .artist-chip {
+    flex-shrink: 0; display: flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 6px;
+    background: #1a1a1e; border: 1px solid #2a2a2e;
+  }
+  .artist-chip .ac-dot { width: 6px; height: 6px; border-radius: 50%; }
+  .artist-chip .ac-name { font-size: 11px; max-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .artist-chip .ac-count { font-size: 9px; color: #5a5a58; }
+  .artist-chip .ac-remove {
+    background: none; border: none; color: #4a4a4a; cursor: pointer;
+    font-size: 13px; line-height: 1; padding: 0 2px;
+  }
+  .artist-chip .ac-remove:hover { color: #e8e6e3; }
+  .artist-empty { font-size: 11px; color: #3a3a3a; }
+
+  /* Main layout */
+  .main { display: flex; height: calc(100vh - 57px - 44px - 56px); overflow: hidden; }
+
+  .sankey-area { flex: 0 0 58%; position: relative; min-width: 0; }
+  .sankey-area canvas { width: 100%; height: 100%; display: block; }
+  .drag-hint {
+    position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+    font-size: 10px; color: #3a3a3a; pointer-events: none;
+  }
+
+  .playlist-area {
+    flex: 1; display: flex; flex-direction: column;
+    border-left: 1px solid #1e1e22; min-width: 0;
+  }
+  .playlist-header {
+    padding: 10px 16px; border-bottom: 1px solid #1e1e22;
+    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+  }
+  .ph-label { font-size: 11px; color: #6e6d6a; }
+  .ph-count { font-size: 11px; color: #c4704b; }
+  .playlist-tracks { flex: 1; overflow-y: auto; padding: 4px 0; }
+  .playlist-tracks::-webkit-scrollbar { width: 4px; }
+  .playlist-tracks::-webkit-scrollbar-thumb { background: #2a2a2e; border-radius: 2px; }
+
+  .track-row {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 16px; cursor: pointer; transition: background 0.1s;
+    border-bottom: 1px solid #141416;
+  }
+  .track-row:hover { background: rgba(196,112,75,0.06); }
+  .track-row.playing { background: rgba(196,112,75,0.1); }
+  .track-num { font-size: 10px; color: #3a3a3a; width: 18px; text-align: right; font-variant-numeric: tabular-nums; }
+  .track-row.playing .track-num { color: #c4704b; }
+  .track-info { flex: 1; min-width: 0; }
+  .track-title { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .track-meta { font-size: 10px; color: #5a5a58; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .playlist-empty {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    font-size: 13px; color: #3a3a3a; text-align: center; padding: 40px; line-height: 1.6;
+  }
+
+  /* Player */
+  .player-bar {
+    display: flex; align-items: center; gap: 12px;
+    height: 56px; padding: 0 24px;
+    border-top: 1px solid #1e1e22; background: #141416; flex-shrink: 0;
+  }
+  .player-btn {
+    background: none; border: none; cursor: pointer;
+    color: #888; padding: 4px; transition: color 0.15s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .player-btn:hover { color: #e8e6e3; }
+  .player-btn svg { width: 20px; height: 20px; fill: currentColor; }
+  .player-btn.play-btn svg { width: 24px; height: 24px; }
+  .player-track-info { flex: 1; min-width: 0; }
+  .player-track-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .player-track-meta { font-size: 11px; color: #5a5a58; margin-top: 1px; }
+  .player-seek {
+    flex: 1; max-width: 280px; -webkit-appearance: none; appearance: none;
+    height: 3px; background: #2a2a2e; border-radius: 2px; outline: none; cursor: pointer;
+  }
+  .player-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; border-radius: 50%; background: #c4704b; cursor: pointer; }
+  .player-time { font-size: 11px; color: #5a5a58; font-variant-numeric: tabular-nums; min-width: 80px; text-align: right; }
+  .player-idle { font-size: 12px; color: #4a4a4a; }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <a href="index.html">&larr; Prototypes</a>
+  <h1>Sonic Sankey</h1>
+  <div class="search-wrap">
+    <input type="text" id="search" placeholder="Search artists to add..." autocomplete="off">
+    <div class="search-results" id="search-results"></div>
+  </div>
+  <span class="status" id="status">Loading...</span>
+</div>
+
+<div class="artist-bar" id="artist-bar">
+  <span class="artist-empty" id="artist-empty">Add artists above to see their sonic connections</span>
+</div>
+
+<div class="main">
+  <div class="sankey-area" id="sankey-area">
+    <canvas id="sankey"></canvas>
+    <span class="drag-hint" id="drag-hint">Drag dimensions up or down to change priority</span>
+  </div>
+  <div class="playlist-area">
+    <div class="playlist-header">
+      <span class="ph-label">Playlist</span>
+      <span class="ph-count" id="pl-count"></span>
+    </div>
+    <div class="playlist-tracks" id="tracks">
+      <div class="playlist-empty">Select artists to<br>build a playlist</div>
+    </div>
+  </div>
+</div>
+
+<div class="player-bar">
+  <button class="player-btn" id="prev-btn">
+    <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+  </button>
+  <button class="player-btn play-btn" id="play-btn">
+    <svg viewBox="0 0 24 24" id="play-icon"><path d="M8 5v14l11-7z"/></svg>
+  </button>
+  <button class="player-btn" id="next-btn">
+    <svg viewBox="0 0 24 24"><path d="M16 18h2V6h-2zM6 18l8.5-6L6 6z"/></svg>
+  </button>
+  <div class="player-track-info" id="player-info">
+    <span class="player-idle">Add artists and reorder dimensions</span>
+  </div>
+  <input type="range" class="player-seek" id="seek-bar" min="0" max="100" value="0">
+  <span class="player-time" id="player-time"></span>
+</div>
+
+<script>
+// ── Dimensions (right side, draggable) ──
+var DIMENSIONS = [
+  { key: 'somber',        label: 'Somber',        color: [100, 120, 160] },
+  { key: 'energetic',     label: 'Energetic',     color: [196, 112, 75] },
+  { key: 'hypnotic',      label: 'Hypnotic',      color: [139, 107, 155] },
+  { key: 'contemplative', label: 'Contemplative', color: [107, 123, 165] },
+  { key: 'happy',         label: 'Happy',         color: [196, 176, 75] },
+  { key: 'relaxed',       label: 'Relaxed',       color: [107, 155, 123] },
+  { key: 'aggressive',    label: 'Aggressive',    color: [165, 91, 91] },
+  { key: 'acoustic',      label: 'Acoustic',      color: [155, 140, 107] }
+];
+
+var ARTIST_PALETTE = [
+  [196, 140, 100], [120, 160, 140], [150, 120, 170], [170, 160, 100],
+  [120, 140, 170], [170, 110, 110], [140, 170, 120], [170, 130, 150]
+];
+
+// ── State ──
+var allTracks = [];
+var artistMap = {};        // name → { count, tracks }
+var selectedArtists = [];  // artist names in order
+var dimOrder = [];         // indices into DIMENSIONS, top = highest priority
+var profiles = [];         // computed artist averages
+var playlist = [];
+var currentIndex = -1;
+
+// Drag state
+var draggingDim = -1;      // index in dimOrder being dragged
+var dragStartY = 0;
+var dragOffsetY = 0;
+var dimPositions = [];     // { idx, x, y, h } for hit testing
+
+// ── Canvas ──
+var canvas = document.getElementById('sankey');
+var ctx = canvas.getContext('2d');
+var sankeyArea = document.getElementById('sankey-area');
+var canvasW, canvasH;
+
+function resizeCanvas() {
+  var rect = sankeyArea.getBoundingClientRect();
+  canvas.width = rect.width * devicePixelRatio;
+  canvas.height = rect.height * devicePixelRatio;
+  canvas.style.width = rect.width + 'px';
+  canvas.style.height = rect.height + 'px';
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  canvasW = rect.width;
+  canvasH = rect.height;
+  drawSankey();
+}
+
+// ── Build artist index ──
+function buildArtistMap() {
+  artistMap = {};
+  for (var i = 0; i < allTracks.length; i++) {
+    var a = allTracks[i].artist;
+    if (!artistMap[a]) artistMap[a] = { count: 0, tracks: [] };
+    artistMap[a].count++;
+    artistMap[a].tracks.push(allTracks[i]);
+  }
+}
+
+// ── Search ──
+var searchInput = document.getElementById('search');
+var searchResults = document.getElementById('search-results');
+var searchTimeout;
+
+searchInput.addEventListener('input', function() {
+  clearTimeout(searchTimeout);
+  searchTimeout = setTimeout(doSearch, 120);
+});
+searchInput.addEventListener('focus', function() { if (searchInput.value.trim()) doSearch(); });
+document.addEventListener('click', function(e) {
+  if (!e.target.closest('.search-wrap')) searchResults.classList.remove('open');
+});
+
+function doSearch() {
+  var q = searchInput.value.trim().toLowerCase();
+  if (!q) { searchResults.classList.remove('open'); return; }
+  var results = [];
+  var names = Object.keys(artistMap);
+  for (var i = 0; i < names.length; i++) {
+    if (names[i].toLowerCase().indexOf(q) >= 0 && selectedArtists.indexOf(names[i]) < 0) {
+      results.push({ name: names[i], count: artistMap[names[i]].count });
+      if (results.length >= 20) break;
+    }
+  }
+  results.sort(function(a, b) { return b.count - a.count; });
+  renderSearchResults(results);
+}
+
+function renderSearchResults(results) {
+  if (!results.length) {
+    searchResults.innerHTML = '<div style="padding:12px;font-size:11px;color:#4a4a4a;text-align:center">No matches</div>';
+    searchResults.classList.add('open');
+    return;
+  }
+  searchResults.innerHTML = results.map(function(r, i) {
+    return '<div class="sr-item" data-idx="' + i + '">' +
+      '<span class="sr-name">' + esc(r.name) + '</span>' +
+      '<span class="sr-count">' + r.count + ' tracks</span>' +
+    '</div>';
+  }).join('');
+  searchResults.classList.add('open');
+
+  searchResults.querySelectorAll('.sr-item').forEach(function(el) {
+    el.addEventListener('click', function() {
+      addArtist(results[parseInt(el.dataset.idx)].name);
+      searchResults.classList.remove('open');
+      searchInput.value = '';
+    });
+  });
+}
+
+// ── Artist management ──
+function addArtist(name) {
+  if (selectedArtists.indexOf(name) >= 0) return;
+  selectedArtists.push(name);
+  renderArtistBar();
+  computeProfiles();
+  drawSankey();
+  generatePlaylist();
+}
+
+function removeArtist(idx) {
+  selectedArtists.splice(idx, 1);
+  renderArtistBar();
+  computeProfiles();
+  drawSankey();
+  generatePlaylist();
+}
+
+function renderArtistBar() {
+  var bar = document.getElementById('artist-bar');
+  var empty = document.getElementById('artist-empty');
+  if (!selectedArtists.length) {
+    bar.innerHTML = '';
+    bar.appendChild(empty);
+    empty.style.display = '';
+    document.getElementById('drag-hint').style.display = 'none';
+    return;
+  }
+  empty.style.display = 'none';
+  document.getElementById('drag-hint').style.display = '';
+
+  bar.innerHTML = selectedArtists.map(function(name, i) {
+    var c = ARTIST_PALETTE[i % ARTIST_PALETTE.length];
+    var info = artistMap[name];
+    return '<div class="artist-chip">' +
+      '<div class="ac-dot" style="background:rgb(' + c.join(',') + ')"></div>' +
+      '<span class="ac-name">' + esc(name) + '</span>' +
+      '<span class="ac-count">' + info.count + '</span>' +
+      '<button class="ac-remove" data-idx="' + i + '">&times;</button>' +
+    '</div>';
+  }).join('');
+
+  bar.querySelectorAll('.ac-remove').forEach(function(btn) {
+    btn.addEventListener('click', function(e) {
+      e.stopPropagation();
+      removeArtist(parseInt(btn.dataset.idx));
+    });
+  });
+}
+
+// ── Compute artist profiles ──
+function computeProfiles() {
+  profiles = selectedArtists.map(function(name) {
+    var tracks = artistMap[name].tracks;
+    var avgs = {};
+    for (var d = 0; d < DIMENSIONS.length; d++) {
+      var sum = 0;
+      for (var t = 0; t < tracks.length; t++) {
+        sum += tracks[t][DIMENSIONS[d].key] || 0;
+      }
+      avgs[DIMENSIONS[d].key] = tracks.length ? sum / tracks.length : 0;
+    }
+    return { name: name, count: tracks.length, avgs: avgs };
+  });
+}
+
+// ── Draw Sankey ──
+var FLOW_THRESHOLD = 0.06;
+var NODE_PAD = 8;
+
+function drawSankey() {
+  if (!canvasW) return;
+  ctx.clearRect(0, 0, canvasW, canvasH);
+
+  if (!selectedArtists.length) {
+    ctx.font = '13px system-ui';
+    ctx.fillStyle = '#3a3a3a';
+    ctx.textAlign = 'center';
+    ctx.fillText('Search and add artists to see sonic connections', canvasW / 2, canvasH / 2);
+    dimPositions = [];
+    return;
+  }
+
+  var leftBarX = 120;
+  var leftBarW = 14;
+  var rightBarX = canvasW - 130;
+  var rightBarW = 14;
+  var marginY = 24;
+  var usableH = canvasH - marginY * 2;
+
+  // ── Artist nodes (left) ──
+  var numA = profiles.length;
+  var artistGap = 10;
+  var artistH = Math.min(50, (usableH - (numA - 1) * artistGap) / numA);
+  var artistTotalH = numA * artistH + (numA - 1) * artistGap;
+  var artistStartY = marginY + (usableH - artistTotalH) / 2;
+
+  var artistNodes = profiles.map(function(p, i) {
+    return {
+      name: p.name,
+      y: artistStartY + i * (artistH + artistGap),
+      h: artistH,
+      color: ARTIST_PALETTE[i % ARTIST_PALETTE.length]
+    };
+  });
+
+  // ── Dimension nodes (right, in dimOrder) ──
+  var numD = DIMENSIONS.length;
+  var dimGap = 6;
+  var dimH = Math.min(36, (usableH - (numD - 1) * dimGap) / numD);
+  var dimTotalH = numD * dimH + (numD - 1) * dimGap;
+  var dimStartY = marginY + (usableH - dimTotalH) / 2;
+
+  dimPositions = dimOrder.map(function(dIdx, slot) {
+    var baseY = dimStartY + slot * (dimH + dimGap);
+    return {
+      idx: dIdx,
+      slot: slot,
+      x: rightBarX,
+      y: baseY,
+      h: dimH,
+      dragging: draggingDim === slot
+    };
+  });
+
+  // Apply drag offset to the dragged dimension
+  if (draggingDim >= 0 && draggingDim < dimPositions.length) {
+    dimPositions[draggingDim].y += dragOffsetY;
+  }
+
+  // ── Compute flows ──
+  // For each artist, compute stacked flow positions (outgoing)
+  var flows = [];
+  for (var a = 0; a < profiles.length; a++) {
+    var aNode = artistNodes[a];
+    var aFlows = [];
+    var aTotal = 0;
+    for (var d = 0; d < numD; d++) {
+      var dIdx = dimOrder[d];
+      var val = profiles[a].avgs[DIMENSIONS[dIdx].key] || 0;
+      if (val >= FLOW_THRESHOLD) aTotal += val;
+    }
+    if (aTotal === 0) continue;
+
+    var aCursor = aNode.y;
+    for (var d = 0; d < numD; d++) {
+      var dIdx = dimOrder[d];
+      var val = profiles[a].avgs[DIMENSIONS[dIdx].key] || 0;
+      if (val < FLOW_THRESHOLD) continue;
+      var flowH = (val / aTotal) * aNode.h;
+      aFlows.push({ dimSlot: d, dIdx: dIdx, val: val, ay: aCursor, ah: flowH });
+      aCursor += flowH;
+    }
+    flows.push({ artistIdx: a, flows: aFlows });
+  }
+
+  // For each dimension, compute stacked incoming flow positions
+  var dimIncoming = {};
+  for (var d = 0; d < numD; d++) dimIncoming[d] = { total: 0, items: [] };
+
+  for (var f = 0; f < flows.length; f++) {
+    for (var i = 0; i < flows[f].flows.length; i++) {
+      var fl = flows[f].flows[i];
+      dimIncoming[fl.dimSlot].total += fl.val;
+      dimIncoming[fl.dimSlot].items.push({ artistIdx: flows[f].artistIdx, flow: fl });
+    }
+  }
+
+  for (var d = 0; d < numD; d++) {
+    var dim = dimPositions[d];
+    var inc = dimIncoming[d];
+    if (inc.total === 0) continue;
+    var cursor = dim.y;
+    for (var i = 0; i < inc.items.length; i++) {
+      var item = inc.items[i];
+      var dFlowH = (item.flow.val / inc.total) * dim.h;
+      item.flow.dy = cursor;
+      item.flow.dh = dFlowH;
+      cursor += dFlowH;
+    }
+  }
+
+  // ── Draw flow bands ──
+  var cpOffset = (rightBarX - leftBarX - leftBarW) * 0.4;
+  for (var f = 0; f < flows.length; f++) {
+    var aIdx = flows[f].artistIdx;
+    var aC = artistNodes[aIdx].color;
+    for (var i = 0; i < flows[f].flows.length; i++) {
+      var fl = flows[f].flows[i];
+      var dC = DIMENSIONS[fl.dIdx].color;
+      // Blend artist and dimension colors
+      var r = Math.round(aC[0] * 0.3 + dC[0] * 0.7);
+      var g = Math.round(aC[1] * 0.3 + dC[1] * 0.7);
+      var b = Math.round(aC[2] * 0.3 + dC[2] * 0.7);
+      var alpha = 0.15 + fl.val * 0.2;
+
+      var x1 = leftBarX + leftBarW;
+      var x2 = rightBarX;
+      var cpx1 = x1 + cpOffset;
+      var cpx2 = x2 - cpOffset;
+
+      ctx.beginPath();
+      ctx.moveTo(x1, fl.ay);
+      ctx.bezierCurveTo(cpx1, fl.ay, cpx2, fl.dy, x2, fl.dy);
+      ctx.lineTo(x2, fl.dy + fl.dh);
+      ctx.bezierCurveTo(cpx2, fl.dy + fl.dh, cpx1, fl.ay + fl.ah, x1, fl.ay + fl.ah);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
+      ctx.fill();
+    }
+  }
+
+  // ── Draw artist nodes ──
+  for (var i = 0; i < artistNodes.length; i++) {
+    var an = artistNodes[i];
+    var c = an.color;
+    ctx.fillStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.6)';
+    ctx.fillRect(leftBarX, an.y, leftBarW, an.h);
+
+    // Label
+    ctx.font = '11px system-ui';
+    ctx.fillStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.9)';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(truncate(an.name, 16), leftBarX - 8, an.y + an.h / 2);
+
+    // Track count
+    ctx.font = '9px system-ui';
+    ctx.fillStyle = '#4a4a4a';
+    ctx.fillText(profiles[i].count + '', leftBarX - 8, an.y + an.h / 2 + 13);
+  }
+
+  // ── Draw dimension nodes ──
+  for (var i = 0; i < dimPositions.length; i++) {
+    var dp = dimPositions[i];
+    var dim = DIMENSIONS[dp.idx];
+    var c = dim.color;
+    var isDrag = dp.dragging;
+
+    // Bar
+    ctx.fillStyle = isDrag
+      ? 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.8)'
+      : 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.5)';
+    ctx.fillRect(dp.x, dp.y, rightBarW, dp.h);
+
+    // Priority number
+    ctx.font = '500 10px system-ui';
+    ctx.fillStyle = isDrag ? '#e8e6e3' : 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.6)';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    var midY = dp.y + dp.h / 2;
+    ctx.fillText((i + 1) + '.', dp.x + rightBarW + 8, midY);
+
+    // Label
+    ctx.font = (isDrag ? '500 ' : '400 ') + '11px system-ui';
+    ctx.fillStyle = isDrag
+      ? 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',1)'
+      : 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.7)';
+    ctx.fillText(dim.label, dp.x + rightBarW + 24, midY);
+
+    // Drag handle hint
+    ctx.font = '10px system-ui';
+    ctx.fillStyle = isDrag ? '#6e6d6a' : '#2a2a2e';
+    ctx.textAlign = 'right';
+    ctx.fillText('⠿', dp.x - 4, midY);
+  }
+}
+
+function truncate(s, max) {
+  return s.length > max ? s.substring(0, max - 1) + '…' : s;
+}
+
+// ── Dimension drag ──
+function hitDimension(mx, my) {
+  for (var i = 0; i < dimPositions.length; i++) {
+    var dp = dimPositions[i];
+    if (mx >= dp.x - 20 && mx <= dp.x + 160 && my >= dp.y - 4 && my <= dp.y + dp.h + 4) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function getCanvasCoords(e) {
+  var rect = canvas.getBoundingClientRect();
+  var src = e.touches ? e.touches[0] : e;
+  return { x: src.clientX - rect.left, y: src.clientY - rect.top };
+}
+
+canvas.addEventListener('mousedown', function(e) {
+  var p = getCanvasCoords(e);
+  var hit = hitDimension(p.x, p.y);
+  if (hit >= 0) {
+    draggingDim = hit;
+    dragStartY = p.y;
+    dragOffsetY = 0;
+    canvas.style.cursor = 'grabbing';
+  }
+});
+
+canvas.addEventListener('mousemove', function(e) {
+  var p = getCanvasCoords(e);
+  if (draggingDim >= 0) {
+    dragOffsetY = p.y - dragStartY;
+    drawSankey();
+  } else {
+    var hit = hitDimension(p.x, p.y);
+    canvas.style.cursor = hit >= 0 ? 'grab' : 'default';
+  }
+});
+
+canvas.addEventListener('mouseup', function() { finishDrag(); });
+canvas.addEventListener('mouseleave', function() { finishDrag(); });
+
+canvas.addEventListener('touchstart', function(e) {
+  e.preventDefault();
+  var p = getCanvasCoords(e);
+  var hit = hitDimension(p.x, p.y);
+  if (hit >= 0) {
+    draggingDim = hit;
+    dragStartY = p.y;
+    dragOffsetY = 0;
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', function(e) {
+  e.preventDefault();
+  if (draggingDim >= 0) {
+    var p = getCanvasCoords(e);
+    dragOffsetY = p.y - dragStartY;
+    drawSankey();
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchend', function(e) {
+  e.preventDefault();
+  finishDrag();
+}, { passive: false });
+
+function finishDrag() {
+  if (draggingDim < 0) return;
+
+  // Determine new order based on visual positions
+  var positions = dimPositions.map(function(dp, i) {
+    return { slot: i, y: dp.y };
+  });
+  positions.sort(function(a, b) { return a.y - b.y; });
+
+  var newOrder = positions.map(function(p) { return dimOrder[p.slot]; });
+  dimOrder = newOrder;
+
+  draggingDim = -1;
+  dragOffsetY = 0;
+  canvas.style.cursor = 'default';
+  drawSankey();
+  generatePlaylist();
+}
+
+// ── Playlist generation ──
+function generatePlaylist() {
+  if (!selectedArtists.length) {
+    playlist = [];
+    renderPlaylist();
+    return;
+  }
+
+  // Collect all tracks from selected artists
+  var pool = [];
+  for (var i = 0; i < selectedArtists.length; i++) {
+    var tracks = artistMap[selectedArtists[i]].tracks;
+    for (var t = 0; t < tracks.length; t++) pool.push(tracks[t]);
+  }
+
+  // Score by dimension priority (harmonic weighting)
+  var scored = pool.map(function(track) {
+    var score = 0;
+    for (var d = 0; d < dimOrder.length; d++) {
+      var weight = 1 / (d + 1);
+      score += weight * (track[DIMENSIONS[dimOrder[d]].key] || 0);
+    }
+    return { track: track, score: score };
+  });
+
+  scored.sort(function(a, b) { return b.score - a.score; });
+  playlist = scored.map(function(s) { return s.track; });
+  currentIndex = -1;
+  renderPlaylist();
+}
+
+function renderPlaylist() {
+  var el = document.getElementById('tracks');
+  var countEl = document.getElementById('pl-count');
+
+  if (!playlist.length) {
+    el.innerHTML = '<div class="playlist-empty">Select artists to<br>build a playlist</div>';
+    countEl.textContent = '';
+    return;
+  }
+  countEl.textContent = playlist.length + ' tracks';
+
+  el.innerHTML = playlist.map(function(t, i) {
+    var playing = i === currentIndex;
+    return '<div class="track-row' + (playing ? ' playing' : '') + '" data-idx="' + i + '">' +
+      '<span class="track-num">' + (i + 1) + '</span>' +
+      '<div class="track-info">' +
+        '<div class="track-title">' + esc(t.title) + '</div>' +
+        '<div class="track-meta">' + esc(t.artist) + ' &middot; ' + esc(t.album) + '</div>' +
+      '</div>' +
+    '</div>';
+  }).join('');
+
+  el.querySelectorAll('.track-row').forEach(function(row) {
+    row.addEventListener('click', function() {
+      playIndex(parseInt(row.dataset.idx));
+    });
+  });
+}
+
+// ── Audio ──
+var audio = new Audio();
+audio.addEventListener('ended', function() { playIndex(currentIndex + 1); });
+var seeking = false;
+var seekBar = document.getElementById('seek-bar');
+seekBar.addEventListener('mousedown', function() { seeking = true; });
+seekBar.addEventListener('touchstart', function() { seeking = true; });
+seekBar.addEventListener('change', function() {
+  if (audio.duration) audio.currentTime = (seekBar.value / 100) * audio.duration;
+  seeking = false;
+});
+audio.addEventListener('timeupdate', function() {
+  var el = document.getElementById('player-time');
+  if (!audio.duration) { el.textContent = ''; return; }
+  if (!seeking) seekBar.value = (audio.currentTime / audio.duration) * 100;
+  el.textContent = fmtTime(audio.currentTime) + ' / ' + fmtTime(audio.duration);
+});
+audio.addEventListener('play', updatePlayIcon);
+audio.addEventListener('pause', updatePlayIcon);
+
+function fmtTime(s) { return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); }
+function updatePlayIcon() {
+  document.getElementById('play-icon').innerHTML = audio.paused
+    ? '<path d="M8 5v14l11-7z"/>'
+    : '<path d="M6 19h4V5H6zm8-14v14h4V5z"/>';
+}
+
+function playIndex(idx) {
+  if (!playlist.length) return;
+  if (idx < 0) idx = 0;
+  if (idx >= playlist.length) { audio.pause(); return; }
+  currentIndex = idx;
+  var t = playlist[idx];
+  audio.src = '/music/' + encodeURI(t.file.replace(/.*\/music\//, ''));
+  audio.play();
+  document.getElementById('player-info').innerHTML =
+    '<div class="player-track-title">' + esc(t.title) + '</div>' +
+    '<div class="player-track-meta">' + esc(t.artist) + ' &middot; ' + esc(t.album) + '</div>';
+  renderPlaylist();
+}
+
+document.getElementById('play-btn').addEventListener('click', function() {
+  if (!audio.src && playlist.length) { playIndex(0); return; }
+  if (!audio.src) return;
+  audio.paused ? audio.play() : audio.pause();
+});
+document.getElementById('prev-btn').addEventListener('click', function() {
+  if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+  playIndex(currentIndex - 1);
+});
+document.getElementById('next-btn').addEventListener('click', function() { playIndex(currentIndex + 1); });
+
+function esc(s) { var d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+
+// ── Init ──
+async function init() {
+  try {
+    var res = await fetch('/api/tracks');
+    var data = await res.json();
+    allTracks = Array.isArray(data) ? data : (data.tracks || []);
+    buildArtistMap();
+
+    // Default dimension order
+    dimOrder = [];
+    for (var i = 0; i < DIMENSIONS.length; i++) dimOrder.push(i);
+
+    document.getElementById('status').textContent = allTracks.length + ' tracks / ' + Object.keys(artistMap).length + ' artists';
+    resizeCanvas();
+  } catch (e) {
+    document.getElementById('status').textContent = 'Failed to load';
+  }
+}
+
+window.addEventListener('resize', resizeCanvas);
+init();
+</script>
+</body>
+</html>

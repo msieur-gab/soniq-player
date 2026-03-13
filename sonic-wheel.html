@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Soniq Lab — Sonic Wheel</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #0e0e10; color: #e8e6e3;
+    height: 100vh; overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    touch-action: none;
+  }
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: 9999;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    background-repeat: repeat; background-size: 256px 256px; opacity: 0.4;
+  }
+
+  .top-bar {
+    display: flex; align-items: center; gap: 16px;
+    padding: 16px 24px; border-bottom: 1px solid #1e1e22;
+  }
+  .top-bar a { color: #6e6d6a; text-decoration: none; font-size: 13px; transition: color 0.2s; }
+  .top-bar a:hover { color: #e8e6e3; }
+  .top-bar h1 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; font-size: 20px; }
+  .top-bar .status { font-size: 12px; color: #6e6d6a; margin-left: auto; }
+
+  .main {
+    display: flex; height: calc(100vh - 57px - 56px); overflow: hidden;
+  }
+
+  /* Wheel area */
+  .wheel-area {
+    flex: 0 0 50%; display: flex; align-items: center; justify-content: center;
+    position: relative; min-width: 0;
+  }
+  .wheel-area canvas { display: block; cursor: crosshair; }
+
+  /* Playlist area */
+  .playlist-area {
+    flex: 1; display: flex; flex-direction: column;
+    border-left: 1px solid #1e1e22; min-width: 0;
+  }
+  .playlist-header {
+    padding: 12px 20px; border-bottom: 1px solid #1e1e22;
+    display: flex; align-items: center; gap: 12px; flex-shrink: 0;
+  }
+  .playlist-header .ph-label { font-size: 11px; color: #6e6d6a; }
+  .playlist-header .ph-count { font-size: 11px; color: #c4704b; }
+  .ctrl-group { display: flex; align-items: center; gap: 6px; }
+  .ctrl-label { font-size: 10px; color: #5a5a58; white-space: nowrap; }
+  .ctrl-val { font-size: 10px; color: #c4704b; width: 20px; font-variant-numeric: tabular-nums; }
+  .ctrl-group input[type="range"] {
+    width: 70px; -webkit-appearance: none; appearance: none;
+    height: 3px; background: #2a2a2e; border-radius: 2px; outline: none; cursor: pointer;
+  }
+  .ctrl-group input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 10px; height: 10px;
+    border-radius: 50%; background: #c4704b; cursor: pointer;
+  }
+
+  .playlist-tracks {
+    flex: 1; overflow-y: auto; padding: 4px 0;
+  }
+  .playlist-tracks::-webkit-scrollbar { width: 4px; }
+  .playlist-tracks::-webkit-scrollbar-thumb { background: #2a2a2e; border-radius: 2px; }
+
+  .track-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 20px; cursor: pointer; transition: background 0.1s;
+    border-bottom: 1px solid #141416;
+  }
+  .track-row:hover { background: rgba(196,112,75,0.06); }
+  .track-row.playing { background: rgba(196,112,75,0.1); }
+  .track-num { font-size: 10px; color: #3a3a3a; width: 18px; text-align: right; font-variant-numeric: tabular-nums; }
+  .track-row.playing .track-num { color: #c4704b; }
+  .track-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  .track-info { flex: 1; min-width: 0; }
+  .track-title { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .track-meta { font-size: 10px; color: #5a5a58; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .track-score { font-size: 9px; color: #3a3a3a; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+
+  .playlist-empty {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    font-size: 13px; color: #3a3a3a; text-align: center; padding: 40px;
+    line-height: 1.6;
+  }
+
+  /* Weight readout */
+  .weight-bar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 20px; border-bottom: 1px solid #1e1e22; flex-shrink: 0;
+    min-height: 32px;
+  }
+  .wb-item { display: flex; align-items: center; gap: 4px; }
+  .wb-dot { width: 6px; height: 6px; border-radius: 50%; opacity: 0.3; transition: opacity 0.15s; }
+  .wb-dot.active { opacity: 1; }
+  .wb-label { font-size: 9px; color: #4a4a4a; transition: color 0.15s; }
+  .wb-label.active { color: #e8e6e3; }
+
+  /* Player */
+  .player-bar {
+    display: flex; align-items: center; gap: 12px;
+    height: 56px; padding: 0 24px;
+    border-top: 1px solid #1e1e22; background: #141416; flex-shrink: 0;
+  }
+  .player-btn {
+    background: none; border: none; cursor: pointer;
+    color: #888; padding: 4px; transition: color 0.15s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .player-btn:hover { color: #e8e6e3; }
+  .player-btn svg { width: 20px; height: 20px; fill: currentColor; }
+  .player-btn.play-btn svg { width: 24px; height: 24px; }
+  .player-track-info { flex: 1; min-width: 0; }
+  .player-track-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .player-track-meta { font-size: 11px; color: #5a5a58; margin-top: 1px; }
+  .player-seek {
+    flex: 1; max-width: 280px; -webkit-appearance: none; appearance: none;
+    height: 3px; background: #2a2a2e; border-radius: 2px; outline: none; cursor: pointer;
+  }
+  .player-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; border-radius: 50%; background: #c4704b; cursor: pointer; }
+  .player-time { font-size: 11px; color: #5a5a58; font-variant-numeric: tabular-nums; min-width: 80px; text-align: right; }
+  .player-idle { font-size: 12px; color: #4a4a4a; }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <a href="index.html">&larr; Prototypes</a>
+  <h1>Sonic Wheel</h1>
+  <span class="status" id="status">Loading...</span>
+</div>
+
+<div class="main">
+  <div class="wheel-area" id="wheel-area">
+    <canvas id="wheel"></canvas>
+  </div>
+  <div class="playlist-area">
+    <div class="playlist-header">
+      <span class="ph-label">Playlist</span>
+      <span class="ph-count" id="pl-count"></span>
+      <div style="flex:1"></div>
+      <div class="ctrl-group">
+        <span class="ctrl-label">tracks</span>
+        <input type="range" id="size-slider" min="8" max="50" value="25">
+        <span class="ctrl-val" id="size-val">25</span>
+      </div>
+    </div>
+    <div class="weight-bar" id="weight-bar"></div>
+    <div class="playlist-tracks" id="tracks">
+      <div class="playlist-empty">Touch the wheel to<br>explore your library</div>
+    </div>
+  </div>
+</div>
+
+<div class="player-bar">
+  <button class="player-btn" id="prev-btn">
+    <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+  </button>
+  <button class="player-btn play-btn" id="play-btn">
+    <svg viewBox="0 0 24 24" id="play-icon"><path d="M8 5v14l11-7z"/></svg>
+  </button>
+  <button class="player-btn" id="next-btn">
+    <svg viewBox="0 0 24 24"><path d="M16 18h2V6h-2zM6 18l8.5-6L6 6z"/></svg>
+  </button>
+  <div class="player-track-info" id="player-info">
+    <span class="player-idle">Explore the wheel to build a playlist</span>
+  </div>
+  <input type="range" class="player-seek" id="seek-bar" min="0" max="100" value="0">
+  <span class="player-time" id="player-time"></span>
+</div>
+
+<script>
+// ── Segments ──
+var SEGMENTS = [
+  { key: 'energetic',    label: 'Energetic',    color: [196, 112, 75] },
+  { key: 'happy',        label: 'Happy',        color: [196, 176, 75] },
+  { key: 'relaxed',      label: 'Relaxed',      color: [107, 155, 123] },
+  { key: 'contemplative',label: 'Contemplative', color: [107, 123, 165] },
+  { key: 'hypnotic',     label: 'Hypnotic',     color: [139, 107, 155] },
+  { key: 'aggressive',   label: 'Aggressive',   color: [165, 91, 91] }
+];
+var SEG_COUNT = SEGMENTS.length;
+var SEG_ARC = (2 * Math.PI) / SEG_COUNT;
+var ANGLE_OFFSET = -Math.PI / 2; // Start from top
+
+// ── State ──
+var allTracks = [];
+var playlist = [];
+var currentIndex = -1;
+var activePoint = null; // { angle, radiusNorm, weights }
+var isDragging = false;
+var genTimeout = null;
+
+// ── Canvas setup ──
+var canvas = document.getElementById('wheel');
+var ctx = canvas.getContext('2d');
+var wheelArea = document.getElementById('wheel-area');
+var wheelCx, wheelCy, wheelR;
+
+function resizeWheel() {
+  var rect = wheelArea.getBoundingClientRect();
+  var size = Math.min(rect.width, rect.height) - 80;
+  canvas.width = size * devicePixelRatio;
+  canvas.height = size * devicePixelRatio;
+  canvas.style.width = size + 'px';
+  canvas.style.height = size + 'px';
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  wheelCx = size / 2;
+  wheelCy = size / 2;
+  wheelR = size / 2 - 30;
+  drawWheel();
+}
+
+// ── Weight calculation ──
+function angleDiff(a, b) {
+  var d = a - b;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d < -Math.PI) d += 2 * Math.PI;
+  return Math.abs(d);
+}
+
+function getWeights(angle) {
+  var weights = [];
+  var halfArc = SEG_ARC / 2;
+  for (var i = 0; i < SEG_COUNT; i++) {
+    var segCenter = ANGLE_OFFSET + i * SEG_ARC;
+    var diff = angleDiff(angle, segCenter);
+    // Smooth cosine falloff within the segment and its neighbors
+    var w = diff < SEG_ARC ? Math.pow(Math.cos(diff / SEG_ARC * Math.PI / 2), 1.5) : 0;
+    weights.push(w);
+  }
+  var sum = 0;
+  for (var i = 0; i < weights.length; i++) sum += weights[i];
+  if (sum > 0) for (var i = 0; i < weights.length; i++) weights[i] /= sum;
+  return weights;
+}
+
+// ── Draw wheel ──
+function drawWheel() {
+  var w = canvas.width / devicePixelRatio;
+  var h = canvas.height / devicePixelRatio;
+  ctx.clearRect(0, 0, w, h);
+
+  // Base radial gradient — radiant center, somber edge
+  var grad = ctx.createRadialGradient(wheelCx, wheelCy, 0, wheelCx, wheelCy, wheelR);
+  grad.addColorStop(0, '#2a2a30');
+  grad.addColorStop(0.5, '#1a1a20');
+  grad.addColorStop(1, '#0c0c10');
+  ctx.beginPath();
+  ctx.arc(wheelCx, wheelCy, wheelR, 0, Math.PI * 2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Segment colored wedges (very subtle)
+  for (var i = 0; i < SEG_COUNT; i++) {
+    var startAngle = ANGLE_OFFSET + i * SEG_ARC - SEG_ARC / 2;
+    var endAngle = startAngle + SEG_ARC;
+    var c = SEGMENTS[i].color;
+    var isActive = activePoint && activePoint.weights[i] > 0.1;
+    var alpha = isActive ? 0.04 + activePoint.weights[i] * 0.12 : 0.03;
+
+    ctx.beginPath();
+    ctx.moveTo(wheelCx, wheelCy);
+    ctx.arc(wheelCx, wheelCy, wheelR, startAngle, endAngle);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + alpha + ')';
+    ctx.fill();
+  }
+
+  // Concentric guide rings
+  ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+  ctx.lineWidth = 0.5;
+  for (var r = 1; r <= 3; r++) {
+    ctx.beginPath();
+    ctx.arc(wheelCx, wheelCy, wheelR * r / 4, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Radiance labels
+  ctx.font = '9px system-ui';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';
+  ctx.fillText('radiant', wheelCx, wheelCy - 6);
+  ctx.fillText('somber', wheelCx, wheelCy + wheelR - 8);
+
+  // Segment dividers
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.lineWidth = 0.5;
+  for (var i = 0; i < SEG_COUNT; i++) {
+    var angle = ANGLE_OFFSET + i * SEG_ARC - SEG_ARC / 2;
+    ctx.beginPath();
+    ctx.moveTo(wheelCx, wheelCy);
+    ctx.lineTo(wheelCx + Math.cos(angle) * wheelR, wheelCy + Math.sin(angle) * wheelR);
+    ctx.stroke();
+  }
+
+  // Outer rim
+  ctx.beginPath();
+  ctx.arc(wheelCx, wheelCy, wheelR, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // Segment labels
+  for (var i = 0; i < SEG_COUNT; i++) {
+    var angle = ANGLE_OFFSET + i * SEG_ARC;
+    var lx = wheelCx + Math.cos(angle) * (wheelR + 18);
+    var ly = wheelCy + Math.sin(angle) * (wheelR + 18);
+    var c = SEGMENTS[i].color;
+    var isActive = activePoint && activePoint.weights[i] > 0.15;
+    ctx.font = (isActive ? '500 ' : '400 ') + '10px system-ui';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = isActive
+      ? 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (0.5 + activePoint.weights[i] * 0.5) + ')'
+      : 'rgba(255,255,255,0.25)';
+    ctx.fillText(SEGMENTS[i].label, lx, ly);
+  }
+
+  // Active point glow
+  if (activePoint) {
+    var px = wheelCx + Math.cos(activePoint.angle) * (activePoint.radiusNorm * wheelR);
+    var py = wheelCy + Math.sin(activePoint.angle) * (activePoint.radiusNorm * wheelR);
+
+    // Find dominant segment for glow color
+    var maxW = 0, domIdx = 0;
+    for (var i = 0; i < SEG_COUNT; i++) {
+      if (activePoint.weights[i] > maxW) { maxW = activePoint.weights[i]; domIdx = i; }
+    }
+    var dc = SEGMENTS[domIdx].color;
+
+    // Soft glow
+    var glowR = 30 + activePoint.radiusNorm * 20;
+    var glow = ctx.createRadialGradient(px, py, 0, px, py, glowR);
+    glow.addColorStop(0, 'rgba(' + dc[0] + ',' + dc[1] + ',' + dc[2] + ',0.4)');
+    glow.addColorStop(0.5, 'rgba(' + dc[0] + ',' + dc[1] + ',' + dc[2] + ',0.1)');
+    glow.addColorStop(1, 'rgba(' + dc[0] + ',' + dc[1] + ',' + dc[2] + ',0)');
+    ctx.beginPath();
+    ctx.arc(px, py, glowR, 0, Math.PI * 2);
+    ctx.fillStyle = glow;
+    ctx.fill();
+
+    // Center dot
+    ctx.beginPath();
+    ctx.arc(px, py, 5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(' + dc[0] + ',' + dc[1] + ',' + dc[2] + ',0.9)';
+    ctx.fill();
+
+    // Ring
+    ctx.beginPath();
+    ctx.arc(px, py, 9, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(' + dc[0] + ',' + dc[1] + ',' + dc[2] + ',0.3)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Radial beam from center through point (very subtle)
+    var beamGrad = ctx.createLinearGradient(wheelCx, wheelCy, px, py);
+    beamGrad.addColorStop(0, 'rgba(' + dc[0] + ',' + dc[1] + ',' + dc[2] + ',0)');
+    beamGrad.addColorStop(0.5, 'rgba(' + dc[0] + ',' + dc[1] + ',' + dc[2] + ',0.04)');
+    beamGrad.addColorStop(1, 'rgba(' + dc[0] + ',' + dc[1] + ',' + dc[2] + ',0.08)');
+    ctx.beginPath();
+    ctx.moveTo(wheelCx, wheelCy);
+    var perpAngle = activePoint.angle + Math.PI / 2;
+    var spread = 8;
+    ctx.lineTo(px + Math.cos(perpAngle) * spread, py + Math.sin(perpAngle) * spread);
+    ctx.lineTo(px - Math.cos(perpAngle) * spread, py - Math.sin(perpAngle) * spread);
+    ctx.closePath();
+    ctx.fillStyle = beamGrad;
+    ctx.fill();
+  }
+}
+
+// ── Interaction ──
+function pointerToWheel(clientX, clientY) {
+  var rect = canvas.getBoundingClientRect();
+  var x = clientX - rect.left - wheelCx;
+  var y = clientY - rect.top - wheelCy;
+  var dist = Math.sqrt(x * x + y * y);
+  if (dist > wheelR + 5) return null;
+  var angle = Math.atan2(y, x);
+  var radiusNorm = Math.min(dist / wheelR, 1);
+  return { angle: angle, radiusNorm: radiusNorm, weights: getWeights(angle) };
+}
+
+function handlePointer(clientX, clientY) {
+  var point = pointerToWheel(clientX, clientY);
+  if (!point) return;
+  activePoint = point;
+  drawWheel();
+  updateWeightBar();
+  clearTimeout(genTimeout);
+  genTimeout = setTimeout(generatePlaylist, 60);
+}
+
+// Mouse
+canvas.addEventListener('mousedown', function(e) {
+  isDragging = true;
+  handlePointer(e.clientX, e.clientY);
+});
+canvas.addEventListener('mousemove', function(e) {
+  if (isDragging) handlePointer(e.clientX, e.clientY);
+});
+canvas.addEventListener('mouseup', function() { isDragging = false; });
+canvas.addEventListener('mouseleave', function() { isDragging = false; });
+
+// Touch
+canvas.addEventListener('touchstart', function(e) {
+  e.preventDefault();
+  isDragging = true;
+  handlePointer(e.touches[0].clientX, e.touches[0].clientY);
+}, { passive: false });
+canvas.addEventListener('touchmove', function(e) {
+  e.preventDefault();
+  if (isDragging) handlePointer(e.touches[0].clientX, e.touches[0].clientY);
+}, { passive: false });
+canvas.addEventListener('touchend', function(e) {
+  e.preventDefault();
+  isDragging = false;
+}, { passive: false });
+
+// ── Weight bar ──
+function initWeightBar() {
+  var bar = document.getElementById('weight-bar');
+  bar.innerHTML = SEGMENTS.map(function(s, i) {
+    return '<div class="wb-item">' +
+      '<div class="wb-dot" id="wb-dot-' + i + '" style="background:rgb(' + s.color.join(',') + ')"></div>' +
+      '<span class="wb-label" id="wb-label-' + i + '">' + s.label.toLowerCase() + '</span>' +
+    '</div>';
+  }).join('');
+}
+
+function updateWeightBar() {
+  if (!activePoint) return;
+  for (var i = 0; i < SEG_COUNT; i++) {
+    var w = activePoint.weights[i];
+    var dot = document.getElementById('wb-dot-' + i);
+    var label = document.getElementById('wb-label-' + i);
+    dot.className = 'wb-dot' + (w > 0.1 ? ' active' : '');
+    label.className = 'wb-label' + (w > 0.1 ? ' active' : '');
+    dot.style.opacity = 0.2 + w * 0.8;
+  }
+}
+
+// ── Playlist generation ──
+function scoreTrack(track) {
+  if (!activePoint) return 0;
+  var dimensionScore = 0;
+  for (var i = 0; i < SEG_COUNT; i++) {
+    dimensionScore += activePoint.weights[i] * (track[SEGMENTS[i].key] || 0);
+  }
+  var rn = activePoint.radiusNorm;
+  var radianceScore = (1 - rn) * (track.radiant || 0) + rn * (track.somber || 0);
+  return dimensionScore * 0.6 + radianceScore * 0.4;
+}
+
+function dominantSegment(track) {
+  var max = 0, idx = 0;
+  for (var i = 0; i < SEG_COUNT; i++) {
+    var v = track[SEGMENTS[i].key] || 0;
+    if (v > max) { max = v; idx = i; }
+  }
+  return idx;
+}
+
+function generatePlaylist() {
+  if (!activePoint || !allTracks.length) return;
+  var maxTracks = parseInt(document.getElementById('size-slider').value);
+
+  var scored = [];
+  for (var i = 0; i < allTracks.length; i++) {
+    scored.push({ track: allTracks[i], score: scoreTrack(allTracks[i]) });
+  }
+  scored.sort(function(a, b) { return b.score - a.score; });
+
+  playlist = [];
+  for (var i = 0; i < Math.min(maxTracks, scored.length); i++) {
+    playlist.push(scored[i].track);
+  }
+  currentIndex = -1;
+  renderPlaylist();
+}
+
+function renderPlaylist() {
+  var el = document.getElementById('tracks');
+  var countEl = document.getElementById('pl-count');
+
+  if (!playlist.length) {
+    el.innerHTML = '<div class="playlist-empty">Touch the wheel to<br>explore your library</div>';
+    countEl.textContent = '';
+    return;
+  }
+  countEl.textContent = playlist.length + ' tracks';
+
+  el.innerHTML = playlist.map(function(t, i) {
+    var seg = dominantSegment(t);
+    var c = SEGMENTS[seg].color;
+    var playing = i === currentIndex;
+    return '<div class="track-row' + (playing ? ' playing' : '') + '" data-idx="' + i + '">' +
+      '<span class="track-num">' + (i + 1) + '</span>' +
+      '<div class="track-dot" style="background:rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.7)"></div>' +
+      '<div class="track-info">' +
+        '<div class="track-title">' + esc(t.title) + '</div>' +
+        '<div class="track-meta">' + esc(t.artist) + ' &middot; ' + esc(t.album) + '</div>' +
+      '</div>' +
+    '</div>';
+  }).join('');
+
+  el.querySelectorAll('.track-row').forEach(function(row) {
+    row.addEventListener('click', function() {
+      playIndex(parseInt(row.dataset.idx));
+    });
+  });
+}
+
+// ── Audio ──
+var audio = new Audio();
+audio.addEventListener('ended', function() { playIndex(currentIndex + 1); });
+var seeking = false;
+var seekBar = document.getElementById('seek-bar');
+seekBar.addEventListener('mousedown', function() { seeking = true; });
+seekBar.addEventListener('touchstart', function() { seeking = true; });
+seekBar.addEventListener('change', function() {
+  if (audio.duration) audio.currentTime = (seekBar.value / 100) * audio.duration;
+  seeking = false;
+});
+audio.addEventListener('timeupdate', function() {
+  var el = document.getElementById('player-time');
+  if (!audio.duration) { el.textContent = ''; return; }
+  if (!seeking) seekBar.value = (audio.currentTime / audio.duration) * 100;
+  el.textContent = fmtTime(audio.currentTime) + ' / ' + fmtTime(audio.duration);
+});
+audio.addEventListener('play', updatePlayIcon);
+audio.addEventListener('pause', updatePlayIcon);
+
+function fmtTime(s) { return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); }
+function updatePlayIcon() {
+  document.getElementById('play-icon').innerHTML = audio.paused
+    ? '<path d="M8 5v14l11-7z"/>'
+    : '<path d="M6 19h4V5H6zm8-14v14h4V5z"/>';
+}
+
+function playIndex(idx) {
+  if (!playlist.length) return;
+  if (idx < 0) idx = 0;
+  if (idx >= playlist.length) { audio.pause(); return; }
+  currentIndex = idx;
+  var t = playlist[idx];
+  audio.src = '/music/' + encodeURI(t.file.replace(/.*\/music\//, ''));
+  audio.play();
+  document.getElementById('player-info').innerHTML =
+    '<div class="player-track-title">' + esc(t.title) + '</div>' +
+    '<div class="player-track-meta">' + esc(t.artist) + ' &middot; ' + esc(t.album) + '</div>';
+  renderPlaylist();
+}
+
+document.getElementById('play-btn').addEventListener('click', function() {
+  if (!audio.src && playlist.length) { playIndex(0); return; }
+  if (!audio.src) return;
+  audio.paused ? audio.play() : audio.pause();
+});
+document.getElementById('prev-btn').addEventListener('click', function() {
+  if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+  playIndex(currentIndex - 1);
+});
+document.getElementById('next-btn').addEventListener('click', function() { playIndex(currentIndex + 1); });
+
+// ── Controls ──
+document.getElementById('size-slider').addEventListener('input', function() {
+  document.getElementById('size-val').textContent = this.value;
+  if (activePoint) generatePlaylist();
+});
+
+function esc(s) { var d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+
+// ── Init ──
+async function init() {
+  try {
+    var res = await fetch('/api/tracks');
+    var data = await res.json();
+    allTracks = Array.isArray(data) ? data : (data.tracks || []);
+    document.getElementById('status').textContent = allTracks.length + ' tracks';
+    initWeightBar();
+    resizeWheel();
+  } catch (e) {
+    document.getElementById('status').textContent = 'Failed to load';
+  }
+}
+
+window.addEventListener('resize', resizeWheel);
+init();
+</script>
+</body>
+</html>

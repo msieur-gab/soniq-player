@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Soniq Lab — Sonic Blend</title>
+<style>
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #0e0e10; color: #e8e6e3;
+    height: 100vh; overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    touch-action: none;
+  }
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: 9999;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    background-repeat: repeat; background-size: 256px 256px; opacity: 0.4;
+  }
+
+  .top-bar {
+    display: flex; align-items: center; gap: 16px;
+    padding: 16px 24px; border-bottom: 1px solid #1e1e22;
+  }
+  .top-bar a { color: #6e6d6a; text-decoration: none; font-size: 13px; transition: color 0.2s; }
+  .top-bar a:hover { color: #e8e6e3; }
+  .top-bar h1 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; font-size: 20px; }
+  .top-bar .status { font-size: 12px; color: #6e6d6a; margin-left: auto; }
+
+  /* Search */
+  .search-wrap { position: relative; flex: 1; max-width: 340px; }
+  .search-wrap input {
+    width: 100%; padding: 7px 12px;
+    background: #1a1a1e; border: 1px solid #2a2a2e; border-radius: 6px;
+    color: #e8e6e3; font-family: inherit; font-size: 12px; outline: none;
+  }
+  .search-wrap input:focus { border-color: #4a4a4e; }
+  .search-wrap input::placeholder { color: #4a4a4a; }
+  .search-results {
+    position: absolute; top: 100%; left: 0; right: 0;
+    background: #1a1a1e; border: 1px solid #2a2a2e; border-top: none;
+    border-radius: 0 0 6px 6px;
+    max-height: 300px; overflow-y: auto; z-index: 200; display: none;
+  }
+  .search-results.open { display: block; }
+  .search-results::-webkit-scrollbar { width: 4px; }
+  .search-results::-webkit-scrollbar-thumb { background: #2a2a2e; border-radius: 2px; }
+  .sr-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 12px; cursor: pointer; transition: background 0.1s;
+    border-bottom: 1px solid #222226;
+  }
+  .sr-item:last-child { border-bottom: none; }
+  .sr-item:hover, .sr-item:active { background: rgba(196,112,75,0.08); }
+  .sr-info { flex: 1; min-width: 0; }
+  .sr-title { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sr-meta { font-size: 10px; color: #5a5a58; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sr-add { font-size: 9px; color: #4a4a4a; flex-shrink: 0; }
+
+  /* Waypoints strip */
+  .waypoints-bar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 24px; border-bottom: 1px solid #1e1e22; flex-shrink: 0;
+    overflow-x: auto; min-height: 52px;
+  }
+  .waypoints-bar::-webkit-scrollbar { height: 3px; }
+  .waypoints-bar::-webkit-scrollbar-thumb { background: #2a2a2e; border-radius: 2px; }
+  .wp-chip {
+    flex-shrink: 0; display: flex; align-items: center; gap: 6px;
+    padding: 5px 10px; border-radius: 8px;
+    background: #1a1a1e; border: 1px solid #2a2a2e;
+    cursor: grab; transition: all 0.15s; position: relative;
+  }
+  .wp-chip:active { cursor: grabbing; border-color: #c4704b; opacity: 0.7; }
+  .wp-chip .wp-num { font-size: 9px; color: #c4704b; font-weight: 500; }
+  .wp-chip .wp-name { font-size: 11px; max-width: 120px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wp-chip .wp-artist { font-size: 9px; color: #5a5a58; max-width: 100px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wp-chip .wp-remove {
+    background: none; border: none; color: #4a4a4a; cursor: pointer;
+    font-size: 13px; line-height: 1; padding: 0 2px; margin-left: 2px;
+  }
+  .wp-chip .wp-remove:hover { color: #e8e6e3; }
+  .wp-arrow { color: #2a2a2e; font-size: 14px; flex-shrink: 0; }
+  .wp-empty { font-size: 11px; color: #3a3a3a; }
+
+  /* Controls row */
+  .controls-row {
+    display: flex; align-items: center; gap: 16px;
+    padding: 8px 24px; border-bottom: 1px solid #1e1e22; flex-shrink: 0;
+  }
+  .ctrl-group { display: flex; align-items: center; gap: 6px; }
+  .ctrl-label { font-size: 10px; color: #5a5a58; white-space: nowrap; }
+  .ctrl-val { font-size: 10px; color: #c4704b; width: 24px; font-variant-numeric: tabular-nums; }
+  .ctrl-group input[type="range"] {
+    width: 80px; -webkit-appearance: none; appearance: none;
+    height: 3px; background: #2a2a2e; border-radius: 2px; outline: none; cursor: pointer;
+  }
+  .ctrl-group input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 10px; height: 10px;
+    border-radius: 50%; background: #c4704b; cursor: pointer;
+  }
+  .ctrl-spacer { flex: 1; }
+  .ctrl-hint { font-size: 10px; color: #3a3a3a; }
+
+  /* Canvas */
+  .canvas-area { flex: 1; position: relative; overflow: hidden; min-height: 0; }
+  .canvas-area canvas { width: 100%; height: 100%; display: block; }
+  .y-labels {
+    position: absolute; left: 6px; top: 0; bottom: 0;
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: 8px 0; pointer-events: none;
+  }
+  .y-labels span { font-size: 9px; color: #3a3a3a; }
+
+  /* Track tooltip */
+  .tooltip {
+    position: fixed; z-index: 150;
+    background: #1a1a1e; border: 1px solid #2a2a2e; border-radius: 8px;
+    padding: 10px 14px; pointer-events: none;
+    opacity: 0; transition: opacity 0.15s; max-width: 240px;
+  }
+  .tooltip.visible { opacity: 1; }
+  .tt-title { font-size: 12px; margin-bottom: 2px; }
+  .tt-meta { font-size: 10px; color: #5a5a58; margin-bottom: 4px; }
+  .tt-detail { font-size: 10px; color: #c4704b; }
+
+  /* Player */
+  .player-bar {
+    display: flex; align-items: center; gap: 12px;
+    height: 56px; padding: 0 24px;
+    border-top: 1px solid #1e1e22; background: #141416; flex-shrink: 0;
+  }
+  .player-btn {
+    background: none; border: none; cursor: pointer;
+    color: #888; padding: 4px; transition: color 0.15s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .player-btn:hover { color: #e8e6e3; }
+  .player-btn svg { width: 20px; height: 20px; fill: currentColor; }
+  .player-btn.play-btn svg { width: 24px; height: 24px; }
+  .player-track-info { flex: 1; min-width: 0; }
+  .player-track-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .player-track-meta { font-size: 11px; color: #5a5a58; margin-top: 1px; }
+  .player-seek {
+    flex: 1; max-width: 280px; -webkit-appearance: none; appearance: none;
+    height: 3px; background: #2a2a2e; border-radius: 2px; outline: none; cursor: pointer;
+  }
+  .player-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; border-radius: 50%; background: #c4704b; cursor: pointer; }
+  .player-time { font-size: 11px; color: #5a5a58; font-variant-numeric: tabular-nums; min-width: 80px; text-align: right; }
+  .player-idle { font-size: 12px; color: #4a4a4a; }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <a href="index.html">&larr; Prototypes</a>
+  <h1>Sonic Blend</h1>
+  <div class="search-wrap">
+    <input type="text" id="search" placeholder="Search tracks to add as waypoints..." autocomplete="off">
+    <div class="search-results" id="search-results"></div>
+  </div>
+  <span class="status" id="status">Loading...</span>
+</div>
+
+<div style="display:flex;flex-direction:column;height:calc(100vh - 57px - 56px);">
+  <div class="waypoints-bar" id="waypoints-bar">
+    <span class="wp-empty" id="wp-empty">Add tracks above — they become waypoints to blend between</span>
+  </div>
+
+  <div class="controls-row">
+    <div class="ctrl-group">
+      <span class="ctrl-label">Total tracks</span>
+      <input type="range" id="total-slider" min="6" max="80" value="24">
+      <span class="ctrl-val" id="total-val">24</span>
+    </div>
+    <div class="ctrl-spacer"></div>
+    <span class="ctrl-hint" id="ctrl-hint">Drag the curve up/down to shift intensity</span>
+  </div>
+
+  <div class="canvas-area" id="canvas-area">
+    <canvas id="canvas"></canvas>
+    <div class="y-labels">
+      <span>high</span>
+      <span>mid</span>
+      <span>low</span>
+    </div>
+  </div>
+</div>
+
+<div class="tooltip" id="tooltip">
+  <div class="tt-title" id="tt-title"></div>
+  <div class="tt-meta" id="tt-meta"></div>
+  <div class="tt-detail" id="tt-detail"></div>
+</div>
+
+<div class="player-bar">
+  <button class="player-btn" id="prev-btn">
+    <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+  </button>
+  <button class="player-btn play-btn" id="play-btn">
+    <svg viewBox="0 0 24 24" id="play-icon"><path d="M8 5v14l11-7z"/></svg>
+  </button>
+  <button class="player-btn" id="next-btn">
+    <svg viewBox="0 0 24 24"><path d="M16 18h2V6h-2zM6 18l8.5-6L6 6z"/></svg>
+  </button>
+  <div class="player-track-info" id="player-info">
+    <span class="player-idle">Add waypoints, then shape the blend</span>
+  </div>
+  <input type="range" class="player-seek" id="seek-bar" min="0" max="100" value="0">
+  <span class="player-time" id="player-time"></span>
+</div>
+
+<script>
+var CLS_KEYS = ['happy','sad','relaxed','aggressive','party','acoustic','danceable','instrumental','vocal','tonal','atonal','radiant','somber'];
+
+var allTracks = [];
+var allVecs = [];      // pre-computed cls vectors, parallel to allTracks
+var waypoints = [];    // user-selected anchor tracks in order
+var playlist = [];     // full generated playlist
+var currentIndex = -1;
+var intensityOffsets = []; // per-segment vertical offset from user dragging
+var blendTimeout = null;
+
+// ── Cls vector ──
+function clsVec(t) {
+  var v = [];
+  for (var i = 0; i < CLS_KEYS.length; i++) v.push(t[CLS_KEYS[i]] || 0);
+  v.push(((t.arousal || 5) - 1) / 8);
+  v.push(((t.valence || 5) - 1) / 8);
+  return v;
+}
+
+function lerpVec(a, b, t) {
+  var r = [];
+  for (var i = 0; i < a.length; i++) r.push(a[i] + (b[i] - a[i]) * t);
+  return r;
+}
+
+function vecDist(a, b) {
+  var sum = 0;
+  for (var i = 0; i < a.length; i++) { var d = a[i] - b[i]; sum += d * d; }
+  return Math.sqrt(sum);
+}
+
+function energyScore(t) {
+  return t.energetic || 0;
+}
+
+// ── Search ──
+var searchInput = document.getElementById('search');
+var searchResults = document.getElementById('search-results');
+var searchTimeout;
+
+searchInput.addEventListener('input', function() {
+  clearTimeout(searchTimeout);
+  searchTimeout = setTimeout(doSearch, 120);
+});
+searchInput.addEventListener('focus', function() { if (searchInput.value.trim()) doSearch(); });
+document.addEventListener('click', function(e) {
+  if (!e.target.closest('.search-wrap')) searchResults.classList.remove('open');
+});
+
+function doSearch() {
+  var q = searchInput.value.trim().toLowerCase();
+  if (!q) { searchResults.classList.remove('open'); return; }
+  var results = [];
+  for (var i = 0; i < allTracks.length; i++) {
+    var t = allTracks[i];
+    if ((t.title||'').toLowerCase().indexOf(q) >= 0 ||
+        (t.artist||'').toLowerCase().indexOf(q) >= 0 ||
+        (t.album||'').toLowerCase().indexOf(q) >= 0) {
+      results.push(t);
+      if (results.length >= 30) break;
+    }
+  }
+  renderSearchResults(results);
+}
+
+function renderSearchResults(results) {
+  if (!results.length) {
+    searchResults.innerHTML = '<div style="padding:12px;font-size:11px;color:#4a4a4a;text-align:center">No matches</div>';
+    searchResults.classList.add('open');
+    return;
+  }
+  searchResults.innerHTML = results.map(function(t, i) {
+    return '<div class="sr-item" data-idx="' + i + '">' +
+      '<div class="sr-info">' +
+        '<div class="sr-title">' + esc(t.title) + '</div>' +
+        '<div class="sr-meta">' + esc(t.artist) + ' &middot; ' + esc(t.album) + '</div>' +
+      '</div>' +
+      '<div class="sr-add">+ add</div>' +
+    '</div>';
+  }).join('');
+  searchResults.classList.add('open');
+
+  searchResults.querySelectorAll('.sr-item').forEach(function(el) {
+    el.addEventListener('click', function() {
+      addWaypoint(results[parseInt(el.dataset.idx)]);
+      searchResults.classList.remove('open');
+      searchInput.value = '';
+      searchInput.blur();
+    });
+  });
+}
+
+// ── Waypoints ──
+function addWaypoint(track) {
+  waypoints.push(track);
+  intensityOffsets = new Array(Math.max(1, waypoints.length - 1)).fill(0);
+  renderWaypoints();
+  generateBlend();
+}
+
+function removeWaypoint(idx) {
+  waypoints.splice(idx, 1);
+  intensityOffsets = new Array(Math.max(1, waypoints.length - 1)).fill(0);
+  renderWaypoints();
+  if (waypoints.length >= 2) generateBlend();
+  else { playlist = []; drawCanvas(); }
+}
+
+var dragWpIdx = -1;
+var dragWpGhost = null;
+var dragWpStartX = 0;
+
+function renderWaypoints() {
+  var bar = document.getElementById('waypoints-bar');
+  var empty = document.getElementById('wp-empty');
+
+  if (!waypoints.length) {
+    bar.innerHTML = '';
+    bar.appendChild(empty);
+    empty.style.display = '';
+    return;
+  }
+  if (empty) empty.style.display = 'none';
+
+  var html = '';
+  waypoints.forEach(function(t, i) {
+    if (i > 0) html += '<span class="wp-arrow" data-arrow="' + i + '">&rarr;</span>';
+    html += '<div class="wp-chip" data-idx="' + i + '" draggable="true">' +
+      '<span class="wp-num">' + (i + 1) + '</span>' +
+      '<span class="wp-name">' + esc(t.title) + '</span>' +
+      '<span class="wp-artist">' + esc(t.artist) + '</span>' +
+      '<button class="wp-remove" data-idx="' + i + '">&times;</button>' +
+    '</div>';
+  });
+  bar.innerHTML = html;
+
+  bar.querySelectorAll('.wp-remove').forEach(function(btn) {
+    btn.addEventListener('click', function(e) {
+      e.stopPropagation();
+      removeWaypoint(parseInt(btn.dataset.idx));
+    });
+  });
+
+  // Drag-to-reorder (HTML5 drag for mouse)
+  var chips = bar.querySelectorAll('.wp-chip');
+  chips.forEach(function(chip) {
+    chip.addEventListener('dragstart', function(e) {
+      dragWpIdx = parseInt(chip.dataset.idx);
+      chip.style.opacity = '0.4';
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', '');
+    });
+    chip.addEventListener('dragend', function() {
+      chip.style.opacity = '1';
+      dragWpIdx = -1;
+      bar.querySelectorAll('.wp-chip').forEach(function(c) { c.style.borderColor = ''; });
+    });
+    chip.addEventListener('dragover', function(e) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      var targetIdx = parseInt(chip.dataset.idx);
+      // Highlight drop target
+      bar.querySelectorAll('.wp-chip').forEach(function(c) { c.style.borderColor = ''; });
+      if (targetIdx !== dragWpIdx) chip.style.borderColor = '#c4704b';
+    });
+    chip.addEventListener('drop', function(e) {
+      e.preventDefault();
+      var targetIdx = parseInt(chip.dataset.idx);
+      if (dragWpIdx >= 0 && dragWpIdx !== targetIdx) {
+        reorderWaypoint(dragWpIdx, targetIdx);
+      }
+    });
+  });
+
+  // Touch drag-to-reorder
+  chips.forEach(function(chip) {
+    var touchIdx = parseInt(chip.dataset.idx);
+    var moved = false;
+
+    chip.addEventListener('touchstart', function(e) {
+      // Only start drag if not tapping the remove button
+      if (e.target.classList.contains('wp-remove')) return;
+      moved = false;
+      dragWpIdx = touchIdx;
+      dragWpStartX = e.touches[0].clientX;
+    }, { passive: true });
+
+    chip.addEventListener('touchmove', function(e) {
+      if (dragWpIdx < 0) return;
+      moved = true;
+      e.preventDefault();
+      var tx = e.touches[0].clientX;
+      var ty = e.touches[0].clientY;
+      // Find which chip we're over
+      bar.querySelectorAll('.wp-chip').forEach(function(c) {
+        c.style.borderColor = '';
+        var rect = c.getBoundingClientRect();
+        if (tx >= rect.left && tx <= rect.right && ty >= rect.top && ty <= rect.bottom) {
+          var overIdx = parseInt(c.dataset.idx);
+          if (overIdx !== dragWpIdx) c.style.borderColor = '#c4704b';
+        }
+      });
+    }, { passive: false });
+
+    chip.addEventListener('touchend', function(e) {
+      if (dragWpIdx < 0 || !moved) { dragWpIdx = -1; return; }
+      // Find drop target
+      var lastTouch = e.changedTouches[0];
+      var tx = lastTouch.clientX, ty = lastTouch.clientY;
+      var targetIdx = -1;
+      bar.querySelectorAll('.wp-chip').forEach(function(c) {
+        c.style.borderColor = '';
+        var rect = c.getBoundingClientRect();
+        if (tx >= rect.left && tx <= rect.right && ty >= rect.top && ty <= rect.bottom) {
+          targetIdx = parseInt(c.dataset.idx);
+        }
+      });
+      if (targetIdx >= 0 && targetIdx !== dragWpIdx) {
+        reorderWaypoint(dragWpIdx, targetIdx);
+      }
+      dragWpIdx = -1;
+    });
+  });
+}
+
+function reorderWaypoint(fromIdx, toIdx) {
+  var item = waypoints.splice(fromIdx, 1)[0];
+  waypoints.splice(toIdx, 0, item);
+  intensityOffsets = new Array(Math.max(1, waypoints.length - 1)).fill(0);
+  renderWaypoints();
+  if (waypoints.length >= 2) generateBlend();
+}
+
+// ── Generate blend ──
+function generateBlend() {
+  if (waypoints.length < 2) { playlist = []; drawCanvas(); return; }
+
+  var totalCount = parseInt(document.getElementById('total-slider').value);
+
+  // Distribute slots across segments proportionally
+  var numSegments = waypoints.length - 1;
+  var slotsPerSegment = [];
+  var base = Math.floor((totalCount - waypoints.length) / numSegments);
+  var remainder = (totalCount - waypoints.length) % numSegments;
+  for (var s = 0; s < numSegments; s++) {
+    slotsPerSegment.push(base + (s < remainder ? 1 : 0));
+  }
+
+  var used = new Set();
+  // Reserve waypoints
+  waypoints.forEach(function(t) { used.add(trackKey(t)); });
+
+  playlist = [];
+
+  for (var seg = 0; seg < numSegments; seg++) {
+    // Add the starting waypoint
+    playlist.push({ track: waypoints[seg], isWaypoint: true, segment: seg });
+
+    var vecA = clsVec(waypoints[seg]);
+    var vecB = clsVec(waypoints[seg + 1]);
+    var slots = slotsPerSegment[seg];
+    var offset = intensityOffsets[seg] || 0;
+
+    for (var j = 0; j < slots; j++) {
+      var t = (j + 1) / (slots + 1); // 0..1 within segment
+      var target = lerpVec(vecA, vecB, t);
+
+      // Apply intensity offset to energy-related dimensions
+      // Indices: 6=danceable, 13=arousal (normalized)
+      target[6] = Math.max(0, Math.min(1, target[6] + offset * 0.3));
+      target[13] = Math.max(0, Math.min(1, target[13] + offset * 0.3));
+      target[4] = Math.max(0, Math.min(1, target[4] + offset * 0.2)); // party
+
+      // Find closest unused track (using pre-computed vectors)
+      var bestDist = Infinity, bestTrack = null, bestKey = null;
+      for (var k = 0; k < allTracks.length; k++) {
+        var tr = allTracks[k];
+        var key = trackKey(tr);
+        if (used.has(key)) continue;
+        var d = vecDist(target, allVecs[k]);
+        if (d < bestDist) { bestDist = d; bestTrack = tr; bestKey = key; }
+      }
+      if (bestTrack) {
+        used.add(bestKey);
+        playlist.push({ track: bestTrack, isWaypoint: false, segment: seg });
+      }
+    }
+  }
+  // Add final waypoint
+  playlist.push({ track: waypoints[waypoints.length - 1], isWaypoint: true, segment: numSegments - 1 });
+
+  currentIndex = -1;
+  drawCanvas();
+}
+
+function trackKey(t) { return (t.artist||'') + '|' + (t.album||'') + '|' + (t.title||''); }
+
+// ── Canvas ──
+var canvas = document.getElementById('canvas');
+var ctx = canvas.getContext('2d');
+var canvasArea = document.getElementById('canvas-area');
+var PAD = 40;
+var hoveredIdx = -1;
+var tooltip = document.getElementById('tooltip');
+
+function resizeCanvas() {
+  var rect = canvasArea.getBoundingClientRect();
+  canvas.width = rect.width * devicePixelRatio;
+  canvas.height = rect.height * devicePixelRatio;
+  canvas.style.width = rect.width + 'px';
+  canvas.style.height = rect.height + 'px';
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  drawCanvas();
+}
+
+// Dot positions cache
+var dotPositions = []; // {x, y, entry}
+
+function drawCanvas() {
+  var w = canvas.width / devicePixelRatio;
+  var h = canvas.height / devicePixelRatio;
+  ctx.clearRect(0, 0, w, h);
+  dotPositions = [];
+
+  // Grid
+  ctx.strokeStyle = '#1e1e22';
+  ctx.lineWidth = 1;
+  for (var i = 0; i <= 4; i++) {
+    var y = (h * i) / 4;
+    ctx.beginPath(); ctx.moveTo(PAD, y); ctx.lineTo(w - PAD, y); ctx.stroke();
+  }
+
+  if (!playlist.length) {
+    if (waypoints.length < 2) {
+      ctx.font = '13px system-ui';
+      ctx.fillStyle = '#3a3a3a';
+      ctx.textAlign = 'center';
+      ctx.fillText(waypoints.length === 0 ? 'Search and add at least two tracks' : 'Add one more track to start blending', w/2, h/2);
+    }
+    return;
+  }
+
+  var usableW = w - 2 * PAD;
+  var count = playlist.length;
+
+  // Compute positions
+  for (var i = 0; i < count; i++) {
+    var entry = playlist[i];
+    var e = energyScore(entry.track);
+    var x = PAD + (i / (count - 1)) * usableW;
+    var y = h * 0.9 - e * h * 0.8; // map 0-1 energy to bottom-top with margin
+    dotPositions.push({ x: x, y: y, entry: entry });
+  }
+
+  // Draw path connecting all dots
+  ctx.beginPath();
+  ctx.moveTo(dotPositions[0].x, dotPositions[0].y);
+  for (var i = 1; i < dotPositions.length; i++) {
+    ctx.lineTo(dotPositions[i].x, dotPositions[i].y);
+  }
+  ctx.strokeStyle = 'rgba(196,112,75,0.15)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Played path
+  if (currentIndex > 0) {
+    ctx.beginPath();
+    ctx.moveTo(dotPositions[0].x, dotPositions[0].y);
+    for (var i = 1; i <= currentIndex && i < dotPositions.length; i++) {
+      ctx.lineTo(dotPositions[i].x, dotPositions[i].y);
+    }
+    ctx.strokeStyle = 'rgba(196,112,75,0.45)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  // Segment shading
+  var segColors = ['rgba(196,112,75,0.04)', 'rgba(112,140,196,0.04)'];
+  var segStart = 0;
+  for (var i = 0; i < dotPositions.length; i++) {
+    if (i === dotPositions.length - 1 || dotPositions[i].entry.isWaypoint && i > segStart) {
+      // Shade segment
+      var x1 = dotPositions[segStart].x;
+      var x2 = dotPositions[i].x;
+      ctx.fillStyle = segColors[dotPositions[segStart].entry.segment % 2];
+      ctx.fillRect(x1, 0, x2 - x1, h);
+      segStart = i;
+    }
+  }
+
+  // Dots
+  for (var i = 0; i < dotPositions.length; i++) {
+    var dp = dotPositions[i];
+    var isWP = dp.entry.isWaypoint;
+    var isHovered = i === hoveredIdx;
+    var isPlaying = i === currentIndex;
+    var r = isWP ? 7 : 4;
+    if (isHovered) r += 2;
+
+    // Color: waypoints = accent, fills = mood blend
+    if (isPlaying) {
+      ctx.fillStyle = '#c4704b';
+    } else if (isWP) {
+      ctx.fillStyle = '#c4704b';
+    } else {
+      var t = dp.entry.track;
+      var cr = Math.round(80 + (t.aggressive||0)*120 + (t.happy||0)*40);
+      var cg = Math.round(80 + (t.relaxed||0)*80 + (t.acoustic||0)*40);
+      var cb = Math.round(100 + (t.sad||0)*80 + (t.somber||0)*60);
+      ctx.fillStyle = 'rgba(' + Math.min(cr,220) + ',' + Math.min(cg,200) + ',' + Math.min(cb,220) + ',0.7)';
+    }
+
+    ctx.beginPath();
+    ctx.arc(dp.x, dp.y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Ring for waypoints
+    if (isWP || isPlaying) {
+      ctx.beginPath();
+      ctx.arc(dp.x, dp.y, r + 3, 0, Math.PI * 2);
+      ctx.strokeStyle = isPlaying ? '#c4704b' : 'rgba(196,112,75,0.3)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    // Label for waypoints
+    if (isWP) {
+      ctx.font = '10px system-ui';
+      ctx.fillStyle = '#e8e6e3';
+      ctx.textAlign = 'center';
+      ctx.fillText(dp.entry.track.title, dp.x, dp.y - r - 10);
+      ctx.font = '9px system-ui';
+      ctx.fillStyle = '#6e6d6a';
+      ctx.fillText(dp.entry.track.artist, dp.x, dp.y - r - 22);
+    }
+
+    // Hovered label for fills
+    if (isHovered && !isWP) {
+      ctx.font = '10px system-ui';
+      ctx.fillStyle = '#e8e6e3';
+      ctx.textAlign = 'center';
+      ctx.fillText(dp.entry.track.title, dp.x, dp.y - r - 8);
+      ctx.font = '9px system-ui';
+      ctx.fillStyle = '#6e6d6a';
+      ctx.fillText(dp.entry.track.artist, dp.x, dp.y - r - 20);
+    }
+  }
+
+  // Intensity drag handles (one per segment midpoint)
+  if (waypoints.length >= 2) {
+    for (var seg = 0; seg < waypoints.length - 1; seg++) {
+      var wpIdxStart = -1, wpIdxEnd = -1;
+      for (var i = 0; i < dotPositions.length; i++) {
+        if (dotPositions[i].entry.isWaypoint && dotPositions[i].entry.track === waypoints[seg]) wpIdxStart = i;
+        if (dotPositions[i].entry.isWaypoint && dotPositions[i].entry.track === waypoints[seg+1]) wpIdxEnd = i;
+      }
+      if (wpIdxStart < 0 || wpIdxEnd < 0) continue;
+      var midX = (dotPositions[wpIdxStart].x + dotPositions[wpIdxEnd].x) / 2;
+      var baseY = h / 2;
+      var handleY = baseY - intensityOffsets[seg] * h * 0.4;
+
+      ctx.beginPath();
+      ctx.arc(midX, handleY, 8, 0, Math.PI * 2);
+      ctx.fillStyle = draggingSeg === seg ? '#c4704b' : '#2a2a2e';
+      ctx.fill();
+      ctx.strokeStyle = draggingSeg === seg ? '#c4704b' : '#4a4a4e';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.font = '10px system-ui';
+      ctx.fillStyle = '#4a4a4a';
+      ctx.textAlign = 'center';
+      ctx.fillText('↕', midX, handleY + 3.5);
+    }
+  }
+}
+
+// ── Intensity drag (mouse + touch) ──
+var draggingSeg = -1;
+var dragStartY = 0;
+var dragStartOffset = 0;
+
+function getHandlePositions() {
+  var w = canvas.width / devicePixelRatio;
+  var h = canvas.height / devicePixelRatio;
+  var handles = [];
+  if (waypoints.length < 2 || !dotPositions.length) return handles;
+
+  for (var seg = 0; seg < waypoints.length - 1; seg++) {
+    var wpIdxStart = -1, wpIdxEnd = -1;
+    for (var i = 0; i < dotPositions.length; i++) {
+      if (dotPositions[i].entry.isWaypoint && dotPositions[i].entry.track === waypoints[seg]) wpIdxStart = i;
+      if (dotPositions[i].entry.isWaypoint && dotPositions[i].entry.track === waypoints[seg+1]) wpIdxEnd = i;
+    }
+    if (wpIdxStart < 0 || wpIdxEnd < 0) continue;
+    var midX = (dotPositions[wpIdxStart].x + dotPositions[wpIdxEnd].x) / 2;
+    var baseY = h / 2;
+    var handleY = baseY - intensityOffsets[seg] * h * 0.4;
+    handles.push({ seg: seg, x: midX, y: handleY });
+  }
+  return handles;
+}
+
+function hitHandle(mx, my, extra) {
+  var handles = getHandlePositions();
+  extra = extra || 0;
+  for (var i = 0; i < handles.length; i++) {
+    var dx = mx - handles[i].x, dy = my - handles[i].y;
+    if (dx*dx + dy*dy < (14 + extra) * (14 + extra)) return handles[i].seg;
+  }
+  return -1;
+}
+
+function hitDot(mx, my, extra) {
+  extra = extra || 0;
+  for (var i = dotPositions.length - 1; i >= 0; i--) {
+    var dp = dotPositions[i];
+    var r = dp.entry.isWaypoint ? 7 : 4;
+    var dx = mx - dp.x, dy = my - dp.y;
+    if (dx*dx + dy*dy < (r + 6 + extra) * (r + 6 + extra)) return i;
+  }
+  return -1;
+}
+
+function coords(e) {
+  var rect = canvas.getBoundingClientRect();
+  var src = e.touches ? e.touches[0] : e;
+  return { x: src.clientX - rect.left, y: src.clientY - rect.top, sx: src.clientX, sy: src.clientY };
+}
+
+// Mouse
+canvas.addEventListener('mousedown', function(e) {
+  var p = coords(e);
+  var seg = hitHandle(p.x, p.y, 0);
+  if (seg >= 0) {
+    draggingSeg = seg;
+    dragStartY = p.y;
+    dragStartOffset = intensityOffsets[seg];
+    canvas.style.cursor = 'grabbing';
+    return;
+  }
+  var dot = hitDot(p.x, p.y, 0);
+  if (dot >= 0) playIndex(dot);
+});
+
+canvas.addEventListener('mousemove', function(e) {
+  var p = coords(e);
+  if (draggingSeg >= 0) {
+    var h = canvas.height / devicePixelRatio;
+    var delta = (dragStartY - p.y) / (h * 0.4);
+    intensityOffsets[draggingSeg] = Math.max(-1, Math.min(1, dragStartOffset + delta));
+    clearTimeout(blendTimeout);
+    blendTimeout = setTimeout(generateBlend, 80);
+    drawCanvas(); // redraw handle position immediately
+    return;
+  }
+  // Hover
+  var seg = hitHandle(p.x, p.y, 0);
+  var dot = hitDot(p.x, p.y, 0);
+  canvas.style.cursor = (seg >= 0) ? 'grab' : (dot >= 0) ? 'pointer' : 'default';
+  var newHover = dot;
+  if (newHover !== hoveredIdx) {
+    hoveredIdx = newHover;
+    if (hoveredIdx >= 0) {
+      var entry = dotPositions[hoveredIdx].entry;
+      tooltip.classList.add('visible');
+      tooltip.style.left = (p.sx + 14) + 'px';
+      tooltip.style.top = (p.sy - 10) + 'px';
+      document.getElementById('tt-title').textContent = entry.track.title;
+      document.getElementById('tt-meta').textContent = entry.track.artist + ' — ' + entry.track.album;
+      document.getElementById('tt-detail').textContent = 'energy: ' + (energyScore(entry.track)*100).toFixed(0) + '%' + (entry.isWaypoint ? ' (waypoint)' : '');
+    } else {
+      tooltip.classList.remove('visible');
+    }
+    drawCanvas();
+  }
+});
+
+canvas.addEventListener('mouseup', function() {
+  if (draggingSeg >= 0) { draggingSeg = -1; canvas.style.cursor = 'default'; }
+});
+canvas.addEventListener('mouseleave', function() {
+  draggingSeg = -1; hoveredIdx = -1;
+  tooltip.classList.remove('visible');
+  drawCanvas();
+});
+
+// Touch
+var touchStartTime = 0;
+canvas.addEventListener('touchstart', function(e) {
+  e.preventDefault();
+  var p = coords(e);
+  touchStartTime = Date.now();
+  var seg = hitHandle(p.x, p.y, 10);
+  if (seg >= 0) {
+    draggingSeg = seg;
+    dragStartY = p.y;
+    dragStartOffset = intensityOffsets[seg];
+    return;
+  }
+  // Show hover on touch
+  var dot = hitDot(p.x, p.y, 10);
+  if (dot >= 0) {
+    hoveredIdx = dot;
+    drawCanvas();
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', function(e) {
+  e.preventDefault();
+  var p = coords(e);
+  if (draggingSeg >= 0) {
+    var h = canvas.height / devicePixelRatio;
+    var delta = (dragStartY - p.y) / (h * 0.4);
+    intensityOffsets[draggingSeg] = Math.max(-1, Math.min(1, dragStartOffset + delta));
+    clearTimeout(blendTimeout);
+    blendTimeout = setTimeout(generateBlend, 80);
+    drawCanvas();
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchend', function(e) {
+  e.preventDefault();
+  if (draggingSeg >= 0) {
+    draggingSeg = -1;
+    return;
+  }
+  // Tap to play
+  var elapsed = Date.now() - touchStartTime;
+  if (elapsed < 300 && hoveredIdx >= 0) {
+    playIndex(hoveredIdx);
+  }
+  hoveredIdx = -1;
+  tooltip.classList.remove('visible');
+  drawCanvas();
+}, { passive: false });
+
+// ── Controls ──
+document.getElementById('total-slider').addEventListener('input', function() {
+  document.getElementById('total-val').textContent = this.value;
+  if (waypoints.length >= 2) generateBlend();
+});
+
+// ── Audio ──
+var audio = new Audio();
+audio.addEventListener('ended', function() { playIndex(currentIndex + 1); });
+var seeking = false;
+var seekBar = document.getElementById('seek-bar');
+seekBar.addEventListener('mousedown', function() { seeking = true; });
+seekBar.addEventListener('touchstart', function() { seeking = true; });
+seekBar.addEventListener('change', function() {
+  if (audio.duration) audio.currentTime = (seekBar.value / 100) * audio.duration;
+  seeking = false;
+});
+audio.addEventListener('timeupdate', function() {
+  var el = document.getElementById('player-time');
+  if (!audio.duration) { el.textContent = ''; return; }
+  if (!seeking) seekBar.value = (audio.currentTime / audio.duration) * 100;
+  el.textContent = fmtTime(audio.currentTime) + ' / ' + fmtTime(audio.duration);
+});
+audio.addEventListener('play', updatePlayIcon);
+audio.addEventListener('pause', updatePlayIcon);
+
+function fmtTime(s) { return Math.floor(s/60) + ':' + String(Math.floor(s%60)).padStart(2,'0'); }
+function updatePlayIcon() {
+  document.getElementById('play-icon').innerHTML = audio.paused
+    ? '<path d="M8 5v14l11-7z"/>'
+    : '<path d="M6 19h4V5H6zm8-14v14h4V5z"/>';
+}
+
+function playIndex(idx) {
+  if (!playlist.length) return;
+  if (idx < 0) idx = 0;
+  if (idx >= playlist.length) { audio.pause(); return; }
+  currentIndex = idx;
+  var t = playlist[idx].track;
+  audio.src = '/music/' + encodeURI(t.file.replace(/.*\/music\//, ''));
+  audio.play();
+  document.getElementById('player-info').innerHTML =
+    '<div class="player-track-title">' + esc(t.title) + '</div>' +
+    '<div class="player-track-meta">' + esc(t.artist) + ' &middot; ' + esc(t.album) + '</div>';
+  drawCanvas();
+}
+
+document.getElementById('play-btn').addEventListener('click', function() {
+  if (!audio.src && playlist.length) { playIndex(0); return; }
+  if (!audio.src) return;
+  audio.paused ? audio.play() : audio.pause();
+});
+document.getElementById('prev-btn').addEventListener('click', function() {
+  if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+  playIndex(currentIndex - 1);
+});
+document.getElementById('next-btn').addEventListener('click', function() { playIndex(currentIndex + 1); });
+
+function esc(s) { var d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+
+// ── Init ──
+async function init() {
+  try {
+    var res = await fetch('/api/tracks');
+    var data = await res.json();
+    allTracks = Array.isArray(data) ? data : (data.tracks || []);
+    // Pre-compute all cls vectors once
+    allVecs = [];
+    for (var i = 0; i < allTracks.length; i++) allVecs.push(clsVec(allTracks[i]));
+    document.getElementById('status').textContent = allTracks.length + ' tracks';
+    resizeCanvas();
+  } catch(e) {
+    document.getElementById('status').textContent = 'Failed to load';
+  }
+}
+
+window.addEventListener('resize', resizeCanvas);
+init();
+</script>
+</body>
+</html>

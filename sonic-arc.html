@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Soniq Lab — Sonic Arc</title>
+<style>
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #0e0e10; color: #e8e6e3;
+    height: 100vh; overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    touch-action: none;
+  }
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: 9999;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    background-repeat: repeat; background-size: 256px 256px; opacity: 0.4;
+  }
+
+  .top-bar {
+    display: flex; align-items: center; gap: 16px;
+    padding: 16px 24px; border-bottom: 1px solid #1e1e22;
+  }
+  .top-bar a { color: #6e6d6a; text-decoration: none; font-size: 13px; transition: color 0.2s; }
+  .top-bar a:hover { color: #e8e6e3; }
+  .top-bar h1 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; font-size: 20px; flex: 1; }
+  .top-bar .status { font-size: 12px; color: #6e6d6a; }
+
+  /* Layout */
+  .main {
+    display: flex; flex-direction: column;
+    height: calc(100vh - 57px - 56px);
+  }
+
+  /* Anchor slots */
+  .anchors-bar {
+    display: flex; align-items: stretch; gap: 0;
+    padding: 12px 24px; border-bottom: 1px solid #1e1e22;
+    flex-shrink: 0;
+  }
+  .anchor-slot {
+    flex: 1; display: flex; flex-direction: column; align-items: center;
+    padding: 8px 12px; border-radius: 8px;
+    border: 2px dashed #2a2a2e; margin: 0 6px;
+    transition: all 0.2s; min-height: 64px;
+    position: relative; cursor: pointer;
+  }
+  .anchor-slot:hover, .anchor-slot.drag-over { border-color: #4a4a4e; background: rgba(255,255,255,0.02); }
+  .anchor-slot.filled { border-style: solid; border-color: #2a2a2e; }
+  .anchor-slot .slot-label {
+    font-size: 9px; text-transform: uppercase; letter-spacing: 0.08em;
+    color: #4a4a4a; margin-bottom: 4px;
+  }
+  .anchor-slot.filled .slot-label { color: #6e6d6a; }
+  .anchor-slot .slot-hint { font-size: 11px; color: #3a3a3a; }
+  .anchor-slot .slot-track { text-align: center; }
+  .anchor-slot .slot-title { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
+  .anchor-slot .slot-meta { font-size: 10px; color: #5a5a58; }
+  .anchor-slot .slot-energy { font-size: 9px; color: #c4704b; margin-top: 2px; }
+  .anchor-slot .slot-clear {
+    position: absolute; top: 4px; right: 6px;
+    background: none; border: none; color: #4a4a4a; cursor: pointer;
+    font-size: 14px; line-height: 1; padding: 2px;
+    display: none;
+  }
+  .anchor-slot.filled .slot-clear { display: block; }
+  .anchor-slot .slot-clear:hover { color: #e8e6e3; }
+
+  /* Search overlay */
+  .search-overlay {
+    position: fixed; inset: 0; z-index: 200;
+    background: rgba(0,0,0,0.6);
+    display: none; align-items: flex-start; justify-content: center;
+    padding-top: 80px;
+  }
+  .search-overlay.open { display: flex; }
+  .search-panel {
+    background: #141416; border: 1px solid #2a2a2e; border-radius: 12px;
+    width: 400px; max-width: 90vw; max-height: 70vh;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .search-panel input {
+    width: 100%; padding: 14px 16px;
+    background: transparent; border: none; border-bottom: 1px solid #1e1e22;
+    color: #e8e6e3; font-family: inherit; font-size: 14px; outline: none;
+  }
+  .search-panel input::placeholder { color: #4a4a4a; }
+  .search-list { flex: 1; overflow-y: auto; padding: 4px 0; }
+  .search-list::-webkit-scrollbar { width: 4px; }
+  .search-list::-webkit-scrollbar-thumb { background: #2a2a2e; border-radius: 2px; }
+  .search-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 16px; cursor: pointer; transition: background 0.1s;
+  }
+  .search-row:hover, .search-row:active { background: rgba(196,112,75,0.08); }
+  .search-row .sr-info { flex: 1; min-width: 0; }
+  .search-row .sr-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .search-row .sr-meta { font-size: 10px; color: #5a5a58; }
+  .search-row .sr-energy { font-size: 10px; color: #c4704b; flex-shrink: 0; }
+
+  /* Canvas */
+  .canvas-area {
+    flex: 1; display: flex; flex-direction: column;
+    padding: 12px 24px; min-height: 0;
+  }
+  .canvas-header {
+    display: flex; align-items: center; gap: 12px; margin-bottom: 8px; flex-shrink: 0;
+  }
+  .canvas-header .section-label {
+    font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em;
+    color: #6e6d6a; flex: 1;
+  }
+  .ctrl-group { display: flex; align-items: center; gap: 6px; }
+  .ctrl-label { font-size: 10px; color: #5a5a58; }
+  .ctrl-val { font-size: 10px; color: #c4704b; width: 24px; font-variant-numeric: tabular-nums; }
+  .ctrl-group input[type="range"] {
+    width: 70px; -webkit-appearance: none; appearance: none;
+    height: 3px; background: #2a2a2e; border-radius: 2px; outline: none; cursor: pointer;
+  }
+  .ctrl-group input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 10px; height: 10px;
+    border-radius: 50%; background: #c4704b; cursor: pointer;
+  }
+  .curve-btn {
+    font-family: system-ui, -apple-system, sans-serif; font-size: 11px;
+    padding: 4px 14px; border-radius: 6px;
+    background: #1a1a1e; border: 1px solid #2a2a2e;
+    color: #6e6d6a; cursor: pointer; transition: all 0.15s;
+  }
+  .curve-btn:hover { border-color: #4a4a4e; color: #e8e6e3; }
+  .curve-btn.primary { background: rgba(196,112,75,0.15); border-color: #c4704b; color: #c4704b; }
+  .curve-btn.primary:hover { background: rgba(196,112,75,0.25); }
+
+  .canvas-wrap {
+    flex: 1; position: relative; border-radius: 8px;
+    background: #131316; border: 1px solid #1e1e22; overflow: hidden;
+    min-height: 0;
+  }
+  .canvas-wrap canvas { width: 100%; height: 100%; display: block; }
+  .y-labels {
+    position: absolute; left: 8px; top: 0; bottom: 0;
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: 10px 0; pointer-events: none;
+  }
+  .y-labels span { font-size: 9px; color: #3a3a3a; }
+
+  /* Playlist panel */
+  .playlist-panel {
+    position: fixed; top: 0; right: 0; bottom: 0;
+    width: 380px; max-width: 90vw;
+    background: #141416; border-left: 1px solid #1e1e22;
+    transform: translateX(100%);
+    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    z-index: 100; display: flex; flex-direction: column;
+  }
+  .playlist-panel.open { transform: translateX(0); }
+  .panel-header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 16px 20px; border-bottom: 1px solid #1e1e22; flex-shrink: 0;
+  }
+  .panel-header h2 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; font-size: 18px; flex: 1; }
+  .panel-count { font-size: 11px; color: #5a5a58; }
+  .panel-close {
+    background: none; border: none; cursor: pointer;
+    color: #6e6d6a; padding: 4px; font-size: 18px; line-height: 1;
+  }
+  .panel-close:hover { color: #e8e6e3; }
+  .results-list { flex: 1; overflow-y: auto; padding: 4px 0; }
+  .results-list::-webkit-scrollbar { width: 4px; }
+  .results-list::-webkit-scrollbar-thumb { background: #2a2a2e; border-radius: 2px; }
+  .result-row {
+    display: flex; align-items: center; gap: 12px;
+    padding: 8px 20px; cursor: pointer; transition: background 0.15s;
+  }
+  .result-row:hover { background: rgba(255,255,255,0.02); }
+  .result-row.playing { background: rgba(196,112,75,0.08); }
+  .result-row.anchor-track { border-left: 2px solid #c4704b; }
+  .result-num {
+    width: 22px; text-align: right; font-size: 11px; color: #4a4a4a;
+    font-variant-numeric: tabular-nums; flex-shrink: 0;
+  }
+  .result-row.playing .result-num { color: #c4704b; }
+  .result-info { flex: 1; min-width: 0; }
+  .result-title { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .result-meta { font-size: 10px; color: #5a5a58; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .result-energy { font-size: 10px; color: #5a5a58; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+
+  .panel-backdrop {
+    position: fixed; inset: 0; z-index: 99;
+    background: rgba(0,0,0,0.4); opacity: 0; pointer-events: none;
+    transition: opacity 0.3s;
+  }
+  .panel-backdrop.visible { opacity: 1; pointer-events: auto; }
+
+  /* Player */
+  .player-bar {
+    display: flex; align-items: center; gap: 12px;
+    height: 56px; padding: 0 24px;
+    border-top: 1px solid #1e1e22; background: #141416;
+    flex-shrink: 0; position: relative; z-index: 101;
+  }
+  .player-btn {
+    background: none; border: none; cursor: pointer;
+    color: #888; padding: 4px; transition: color 0.15s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .player-btn:hover { color: #e8e6e3; }
+  .player-btn svg { width: 20px; height: 20px; fill: currentColor; }
+  .player-btn.play-btn svg { width: 24px; height: 24px; }
+  .player-track-info { flex: 1; min-width: 0; }
+  .player-track-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .player-track-meta { font-size: 11px; color: #5a5a58; margin-top: 1px; }
+  .player-seek {
+    flex: 1; max-width: 280px; -webkit-appearance: none; appearance: none;
+    height: 3px; background: #2a2a2e; border-radius: 2px; outline: none; cursor: pointer;
+  }
+  .player-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; border-radius: 50%; background: #c4704b; cursor: pointer; }
+  .player-time { font-size: 11px; color: #5a5a58; font-variant-numeric: tabular-nums; min-width: 80px; text-align: right; }
+  .player-idle { font-size: 12px; color: #4a4a4a; }
+  .playlist-toggle {
+    background: none; border: 1px solid #2a2a2e; cursor: pointer;
+    color: #6e6d6a; padding: 4px 10px; border-radius: 6px;
+    font-family: system-ui, -apple-system, sans-serif; font-size: 11px;
+    transition: all 0.15s; display: none;
+  }
+  .playlist-toggle:hover { border-color: #4a4a4e; color: #e8e6e3; }
+  .playlist-toggle.visible { display: block; }
+  .playlist-toggle .badge {
+    display: inline-block; background: #c4704b; color: #0e0e10;
+    font-size: 9px; padding: 0 5px; border-radius: 8px; margin-left: 4px; font-weight: 500;
+  }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <a href="index.html">&larr; Prototypes</a>
+  <h1>Sonic Arc</h1>
+  <span class="status" id="status">Loading...</span>
+</div>
+
+<div class="main">
+  <!-- Three anchor slots -->
+  <div class="anchors-bar">
+    <div class="anchor-slot" id="slot-open" data-slot="open">
+      <span class="slot-label">Opening</span>
+      <span class="slot-hint">tap to pick</span>
+      <button class="slot-clear" title="Clear">&times;</button>
+    </div>
+    <div class="anchor-slot" id="slot-peak" data-slot="peak">
+      <span class="slot-label">Climax</span>
+      <span class="slot-hint">tap to pick</span>
+      <button class="slot-clear" title="Clear">&times;</button>
+    </div>
+    <div class="anchor-slot" id="slot-close" data-slot="close">
+      <span class="slot-label">Closing</span>
+      <span class="slot-hint">tap to pick</span>
+      <button class="slot-clear" title="Clear">&times;</button>
+    </div>
+  </div>
+
+  <!-- Curve canvas -->
+  <div class="canvas-area">
+    <div class="canvas-header">
+      <div class="section-label">Bend the arc between your anchors</div>
+      <div class="ctrl-group">
+        <span class="ctrl-label">Tracks</span>
+        <input type="range" id="track-count" min="8" max="60" value="20">
+        <span class="ctrl-val" id="track-count-val">20</span>
+      </div>
+      <button class="curve-btn primary" id="generate-btn">Generate</button>
+    </div>
+    <div class="canvas-wrap" id="canvas-wrap">
+      <canvas id="curve-canvas"></canvas>
+      <div class="y-labels">
+        <span>max</span>
+        <span>mid</span>
+        <span>low</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Search overlay -->
+<div class="search-overlay" id="search-overlay">
+  <div class="search-panel">
+    <input type="text" id="search-input" placeholder="Search for a track..." autocomplete="off">
+    <div class="search-list" id="search-list"></div>
+  </div>
+</div>
+
+<!-- Playlist panel -->
+<div class="panel-backdrop" id="panel-backdrop"></div>
+<div class="playlist-panel" id="playlist-panel">
+  <div class="panel-header">
+    <h2>Arc Playlist</h2>
+    <span class="panel-count" id="results-count"></span>
+    <button class="panel-close" id="panel-close">&times;</button>
+  </div>
+  <div class="results-list" id="results-list"></div>
+</div>
+
+<div class="player-bar">
+  <button class="player-btn" id="prev-btn">
+    <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+  </button>
+  <button class="player-btn play-btn" id="play-btn">
+    <svg viewBox="0 0 24 24" id="play-icon"><path d="M8 5v14l11-7z"/></svg>
+  </button>
+  <button class="player-btn" id="next-btn">
+    <svg viewBox="0 0 24 24"><path d="M16 18h2V6h-2zM6 18l8.5-6L6 6z"/></svg>
+  </button>
+  <div class="player-track-info" id="player-info">
+    <span class="player-idle">Pick your anchors, shape the arc</span>
+  </div>
+  <input type="range" class="player-seek" id="seek-bar" min="0" max="100" value="0">
+  <span class="player-time" id="player-time"></span>
+  <button class="playlist-toggle" id="playlist-toggle">Playlist <span class="badge" id="playlist-badge">0</span></button>
+</div>
+
+<script>
+var allTracks = [];
+var playlist = [];
+var currentIndex = -1;
+
+// ── Anchors ──
+var anchors = { open: null, peak: null, close: null };
+var activeSlot = null; // which slot is being picked for
+
+function energyScore(t) {
+  return t.energetic || 0;
+}
+
+// ── Anchor slot interaction ──
+document.querySelectorAll('.anchor-slot').forEach(function(slot) {
+  slot.addEventListener('click', function(e) {
+    if (e.target.classList.contains('slot-clear')) return;
+    activeSlot = slot.dataset.slot;
+    openSearch();
+  });
+  slot.querySelector('.slot-clear').addEventListener('click', function(e) {
+    e.stopPropagation();
+    anchors[slot.dataset.slot] = null;
+    renderSlot(slot.dataset.slot);
+    drawCurve();
+  });
+});
+
+function renderSlot(name) {
+  var slot = document.getElementById('slot-' + name);
+  var t = anchors[name];
+  if (t) {
+    slot.classList.add('filled');
+    var hint = slot.querySelector('.slot-hint');
+    if (hint) hint.remove();
+    var existing = slot.querySelector('.slot-track');
+    if (existing) existing.remove();
+    var div = document.createElement('div');
+    div.className = 'slot-track';
+    div.innerHTML = '<div class="slot-title">' + esc(t.title) + '</div>' +
+      '<div class="slot-meta">' + esc(t.artist) + '</div>' +
+      '<div class="slot-energy">energy: ' + (energyScore(t) * 100).toFixed(0) + '%</div>';
+    slot.insertBefore(div, slot.querySelector('.slot-clear'));
+  } else {
+    slot.classList.remove('filled');
+    var existing = slot.querySelector('.slot-track');
+    if (existing) existing.remove();
+    if (!slot.querySelector('.slot-hint')) {
+      var hint = document.createElement('span');
+      hint.className = 'slot-hint';
+      hint.textContent = 'tap to pick';
+      slot.insertBefore(hint, slot.querySelector('.slot-clear'));
+    }
+  }
+}
+
+// ── Search overlay ──
+var searchOverlay = document.getElementById('search-overlay');
+var searchInput = document.getElementById('search-input');
+var searchList = document.getElementById('search-list');
+var searchTimeout;
+
+function openSearch() {
+  searchOverlay.classList.add('open');
+  searchInput.value = '';
+  searchInput.focus();
+  renderSearchResults(allTracks.slice(0, 50));
+}
+
+function closeSearch() {
+  searchOverlay.classList.remove('open');
+  activeSlot = null;
+}
+
+searchOverlay.addEventListener('click', function(e) {
+  if (e.target === searchOverlay) closeSearch();
+});
+
+searchInput.addEventListener('input', function() {
+  clearTimeout(searchTimeout);
+  searchTimeout = setTimeout(function() {
+    var q = searchInput.value.trim().toLowerCase();
+    if (!q) { renderSearchResults(allTracks.slice(0, 50)); return; }
+    var results = [];
+    for (var i = 0; i < allTracks.length; i++) {
+      var t = allTracks[i];
+      if ((t.title||'').toLowerCase().indexOf(q) >= 0 ||
+          (t.artist||'').toLowerCase().indexOf(q) >= 0 ||
+          (t.album||'').toLowerCase().indexOf(q) >= 0) {
+        results.push(t);
+        if (results.length >= 50) break;
+      }
+    }
+    renderSearchResults(results);
+  }, 120);
+});
+
+function renderSearchResults(tracks) {
+  searchList.innerHTML = tracks.map(function(t, i) {
+    return '<div class="search-row" data-idx="' + i + '">' +
+      '<div class="sr-info">' +
+        '<div class="sr-title">' + esc(t.title) + '</div>' +
+        '<div class="sr-meta">' + esc(t.artist) + ' &middot; ' + esc(t.album) + '</div>' +
+      '</div>' +
+      '<div class="sr-energy">' + (energyScore(t) * 100).toFixed(0) + '%</div>' +
+    '</div>';
+  }).join('');
+
+  searchList.querySelectorAll('.search-row').forEach(function(row) {
+    row.addEventListener('click', function() {
+      var idx = parseInt(row.dataset.idx);
+      if (activeSlot && tracks[idx]) {
+        anchors[activeSlot] = tracks[idx];
+        renderSlot(activeSlot);
+        closeSearch();
+        drawCurve();
+      }
+    });
+  });
+}
+
+// ── Canvas ──
+var canvas = document.getElementById('curve-canvas');
+var ctx = canvas.getContext('2d');
+var wrap = document.getElementById('canvas-wrap');
+
+// Control points for the curve segments (draggable)
+// Each is a normalized Y value (0=top/max, 1=bottom/low)
+var controlPoints = [
+  { x: 0.3, y: 0.5 },  // between open and peak
+  { x: 0.7, y: 0.5 },  // between peak and close
+];
+var draggingCP = -1;
+var PAD = 40;
+
+function resizeCanvas() {
+  var rect = wrap.getBoundingClientRect();
+  canvas.width = rect.width * devicePixelRatio;
+  canvas.height = rect.height * devicePixelRatio;
+  canvas.style.width = rect.width + 'px';
+  canvas.style.height = rect.height + 'px';
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  drawCurve();
+}
+
+function anchorEnergy(name) {
+  if (!anchors[name]) return 0.5;
+  return energyScore(anchors[name]);
+}
+
+function drawCurve() {
+  var w = canvas.width / devicePixelRatio;
+  var h = canvas.height / devicePixelRatio;
+  ctx.clearRect(0, 0, w, h);
+
+  // Grid
+  ctx.strokeStyle = '#1e1e22';
+  ctx.lineWidth = 1;
+  for (var i = 0; i <= 4; i++) {
+    var y = (h * i) / 4;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+  }
+
+  var eOpen = anchorEnergy('open');
+  var ePeak = anchorEnergy('peak');
+  var eClose = anchorEnergy('close');
+
+  // Anchor X positions
+  var xOpen = PAD;
+  var xPeak = w * 0.5;
+  var xClose = w - PAD;
+
+  // Anchor Y positions (energy → Y: high energy = top)
+  var yOpen = h - eOpen * h;
+  var yPeak = h - ePeak * h;
+  var yClose = h - eClose * h;
+
+  // Control points in canvas coords
+  var cp1x = PAD + controlPoints[0].x * (w - 2 * PAD);
+  var cp1y = h - (1 - controlPoints[0].y) * h;
+  var cp2x = PAD + controlPoints[1].x * (w - 2 * PAD);
+  var cp2y = h - (1 - controlPoints[1].y) * h;
+
+  // Draw bezier curve: open → cp1 → peak → cp2 → close
+  // Gradient fill
+  var gradient = ctx.createLinearGradient(0, 0, 0, h);
+  gradient.addColorStop(0, 'rgba(196,112,75,0.18)');
+  gradient.addColorStop(1, 'rgba(196,112,75,0.02)');
+
+  ctx.beginPath();
+  ctx.moveTo(xOpen, h);
+  ctx.lineTo(xOpen, yOpen);
+  ctx.bezierCurveTo(cp1x, cp1y, cp1x, cp1y, xPeak, yPeak);
+  ctx.bezierCurveTo(cp2x, cp2y, cp2x, cp2y, xClose, yClose);
+  ctx.lineTo(xClose, h);
+  ctx.closePath();
+  ctx.fillStyle = gradient;
+  ctx.fill();
+
+  // Curve line
+  ctx.beginPath();
+  ctx.moveTo(xOpen, yOpen);
+  ctx.bezierCurveTo(cp1x, cp1y, cp1x, cp1y, xPeak, yPeak);
+  ctx.bezierCurveTo(cp2x, cp2y, cp2x, cp2y, xClose, yClose);
+  ctx.strokeStyle = '#c4704b';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Playlist energy dots
+  if (playlist.length > 0) {
+    var step = (w - 2 * PAD) / (playlist.length - 1 || 1);
+    for (var i = 0; i < playlist.length; i++) {
+      var e = energyScore(playlist[i]);
+      var px = PAD + step * i;
+      var py = h - e * h;
+      var isAnchor = playlist[i] === anchors.open || playlist[i] === anchors.peak || playlist[i] === anchors.close;
+      ctx.beginPath();
+      ctx.arc(px, py, isAnchor ? 6 : 4, 0, Math.PI * 2);
+      ctx.fillStyle = i === currentIndex ? '#c4704b' : isAnchor ? '#c4704b' : 'rgba(196,112,75,0.4)';
+      ctx.fill();
+      if (isAnchor) {
+        ctx.beginPath();
+        ctx.arc(px, py, 9, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(196,112,75,0.3)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Anchor markers
+  var anchorData = [
+    { x: xOpen, y: yOpen, label: 'OPEN', track: anchors.open },
+    { x: xPeak, y: yPeak, label: 'PEAK', track: anchors.peak },
+    { x: xClose, y: yClose, label: 'CLOSE', track: anchors.close },
+  ];
+  anchorData.forEach(function(a) {
+    if (!a.track) {
+      // Empty anchor: dashed circle
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, 8, 0, Math.PI * 2);
+      ctx.strokeStyle = '#3a3a3a';
+      ctx.setLineDash([3, 3]);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.font = '8px system-ui';
+    ctx.fillStyle = '#4a4a4a';
+    ctx.textAlign = 'center';
+    ctx.fillText(a.label, a.x, a.y + 20);
+  });
+
+  // Control point handles
+  for (var i = 0; i < controlPoints.length; i++) {
+    var cpx = PAD + controlPoints[i].x * (w - 2 * PAD);
+    var cpy = h - (1 - controlPoints[i].y) * h;
+    ctx.beginPath();
+    ctx.arc(cpx, cpy, 7, 0, Math.PI * 2);
+    ctx.fillStyle = draggingCP === i ? '#c4704b' : '#2a2a2e';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cpx, cpy, 7, 0, Math.PI * 2);
+    ctx.strokeStyle = draggingCP === i ? '#c4704b' : '#4a4a4e';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    // Arrow hint
+    ctx.font = '10px system-ui';
+    ctx.fillStyle = '#3a3a3a';
+    ctx.textAlign = 'center';
+    ctx.fillText('↕', cpx, cpy + 3);
+  }
+}
+
+// ── Drag control points (mouse + touch) ──
+function canvasCoords(e) {
+  var rect = canvas.getBoundingClientRect();
+  var touch = e.touches ? e.touches[0] : e;
+  return {
+    x: touch.clientX - rect.left,
+    y: touch.clientY - rect.top
+  };
+}
+
+function hitControlPoint(mx, my, extra) {
+  var w = canvas.width / devicePixelRatio;
+  var h = canvas.height / devicePixelRatio;
+  extra = extra || 0;
+  for (var i = 0; i < controlPoints.length; i++) {
+    var cpx = PAD + controlPoints[i].x * (w - 2 * PAD);
+    var cpy = h - (1 - controlPoints[i].y) * h;
+    var dx = mx - cpx, dy = my - cpy;
+    if (dx * dx + dy * dy < (12 + extra) * (12 + extra)) return i;
+  }
+  return -1;
+}
+
+function updateControlPoint(idx, my) {
+  var h = canvas.height / devicePixelRatio;
+  var normY = my / h;
+  controlPoints[idx].y = Math.max(0.05, Math.min(0.95, normY));
+  drawCurve();
+}
+
+// Mouse
+canvas.addEventListener('mousedown', function(e) {
+  var p = canvasCoords(e);
+  draggingCP = hitControlPoint(p.x, p.y, 0);
+  if (draggingCP >= 0) { canvas.style.cursor = 'grabbing'; drawCurve(); }
+});
+canvas.addEventListener('mousemove', function(e) {
+  var p = canvasCoords(e);
+  if (draggingCP >= 0) {
+    updateControlPoint(draggingCP, p.y);
+  } else {
+    canvas.style.cursor = hitControlPoint(p.x, p.y, 0) >= 0 ? 'grab' : 'default';
+  }
+});
+canvas.addEventListener('mouseup', function() {
+  draggingCP = -1; canvas.style.cursor = 'default'; drawCurve();
+});
+canvas.addEventListener('mouseleave', function() {
+  draggingCP = -1; drawCurve();
+});
+
+// Touch
+canvas.addEventListener('touchstart', function(e) {
+  e.preventDefault();
+  var p = canvasCoords(e);
+  draggingCP = hitControlPoint(p.x, p.y, 14);
+  if (draggingCP >= 0) drawCurve();
+}, { passive: false });
+canvas.addEventListener('touchmove', function(e) {
+  e.preventDefault();
+  if (draggingCP >= 0) {
+    var p = canvasCoords(e);
+    updateControlPoint(draggingCP, p.y);
+  }
+}, { passive: false });
+canvas.addEventListener('touchend', function(e) {
+  e.preventDefault();
+  draggingCP = -1; drawCurve();
+}, { passive: false });
+
+// ── Generate playlist ──
+function sampleCurve(count) {
+  var w = canvas.width / devicePixelRatio;
+  var h = canvas.height / devicePixelRatio;
+
+  var eOpen = anchorEnergy('open');
+  var ePeak = anchorEnergy('peak');
+  var eClose = anchorEnergy('close');
+
+  var xOpen = PAD;
+  var xPeak = w * 0.5;
+  var xClose = w - PAD;
+  var yOpen = h - eOpen * h;
+  var yPeak = h - ePeak * h;
+  var yClose = h - eClose * h;
+
+  var cp1x = PAD + controlPoints[0].x * (w - 2 * PAD);
+  var cp1y = h - (1 - controlPoints[0].y) * h;
+  var cp2x = PAD + controlPoints[1].x * (w - 2 * PAD);
+  var cp2y = h - (1 - controlPoints[1].y) * h;
+
+  // Sample the bezier at even intervals
+  var energies = [];
+  for (var i = 0; i < count; i++) {
+    var t = i / (count - 1);
+    var px = PAD + t * (w - 2 * PAD);
+    var energy;
+
+    // Which segment? Left half (open→peak) or right half (peak→close)
+    if (px <= xPeak) {
+      var lt = (px - xOpen) / (xPeak - xOpen);
+      // Cubic bezier with single control point
+      var py = (1-lt)*(1-lt)*yOpen + 2*(1-lt)*lt*cp1y + lt*lt*yPeak;
+      energy = (h - py) / h;
+    } else {
+      var rt = (px - xPeak) / (xClose - xPeak);
+      var py = (1-rt)*(1-rt)*yPeak + 2*(1-rt)*rt*cp2y + rt*rt*yClose;
+      energy = (h - py) / h;
+    }
+    energies.push(Math.max(0, Math.min(1, energy)));
+  }
+  return energies;
+}
+
+function generatePlaylist() {
+  var count = parseInt(document.getElementById('track-count').value);
+  var energies = sampleCurve(count);
+
+  // Reserve anchor positions
+  var openIdx = 0;
+  var peakIdx = Math.round((count - 1) / 2);
+  var closeIdx = count - 1;
+
+  var used = new Set();
+  playlist = new Array(count);
+
+  // Place anchors first
+  if (anchors.open) { playlist[openIdx] = anchors.open; used.add(trackKey(anchors.open)); }
+  if (anchors.peak) { playlist[peakIdx] = anchors.peak; used.add(trackKey(anchors.peak)); }
+  if (anchors.close) { playlist[closeIdx] = anchors.close; used.add(trackKey(anchors.close)); }
+
+  // Fill remaining slots
+  for (var i = 0; i < count; i++) {
+    if (playlist[i]) continue;
+    var targetEnergy = energies[i];
+    var bestScore = Infinity;
+    var bestTrack = null;
+    var bestKey = null;
+
+    for (var j = 0; j < allTracks.length; j++) {
+      var t = allTracks[j];
+      var k = trackKey(t);
+      if (used.has(k)) continue;
+      var dist = Math.abs(energyScore(t) - targetEnergy);
+      if (dist < bestScore) {
+        bestScore = dist;
+        bestTrack = t;
+        bestKey = k;
+      }
+    }
+    if (bestTrack) {
+      playlist[i] = bestTrack;
+      used.add(bestKey);
+    }
+  }
+
+  // Remove nulls
+  playlist = playlist.filter(Boolean);
+  currentIndex = -1;
+  renderResults();
+  drawCurve();
+  openPanel();
+  document.getElementById('playlist-toggle').classList.add('visible');
+  document.getElementById('playlist-badge').textContent = playlist.length;
+}
+
+function trackKey(t) { return (t.artist||'') + '|' + (t.album||'') + '|' + (t.title||''); }
+
+document.getElementById('generate-btn').addEventListener('click', generatePlaylist);
+
+document.getElementById('track-count').addEventListener('input', function() {
+  document.getElementById('track-count-val').textContent = this.value;
+});
+
+// ── Playlist panel ──
+var panel = document.getElementById('playlist-panel');
+var backdrop = document.getElementById('panel-backdrop');
+
+function openPanel() { panel.classList.add('open'); backdrop.classList.add('visible'); }
+function closePanel() { panel.classList.remove('open'); backdrop.classList.remove('visible'); }
+
+document.getElementById('panel-close').addEventListener('click', closePanel);
+backdrop.addEventListener('click', closePanel);
+document.getElementById('playlist-toggle').addEventListener('click', function() {
+  panel.classList.contains('open') ? closePanel() : openPanel();
+});
+
+function renderResults() {
+  var container = document.getElementById('results-list');
+  document.getElementById('results-count').textContent = playlist.length + ' tracks';
+
+  container.innerHTML = playlist.map(function(t, i) {
+    var isAnchor = t === anchors.open || t === anchors.peak || t === anchors.close;
+    return '<div class="result-row' + (i === currentIndex ? ' playing' : '') + (isAnchor ? ' anchor-track' : '') + '" data-idx="' + i + '">' +
+      '<span class="result-num">' + (i + 1) + '</span>' +
+      '<div class="result-info">' +
+        '<div class="result-title">' + esc(t.title) + '</div>' +
+        '<div class="result-meta">' + esc(t.artist) + ' &middot; ' + esc(t.album) + '</div>' +
+      '</div>' +
+      '<span class="result-energy">' + (energyScore(t) * 100).toFixed(0) + '%</span>' +
+    '</div>';
+  }).join('');
+
+  container.querySelectorAll('.result-row').forEach(function(row) {
+    row.addEventListener('click', function() { playIndex(parseInt(row.dataset.idx)); });
+  });
+}
+
+// ── Audio ──
+var audio = new Audio();
+audio.addEventListener('ended', function() { playIndex(currentIndex + 1); });
+var seeking = false;
+var seekBar = document.getElementById('seek-bar');
+seekBar.addEventListener('mousedown', function() { seeking = true; });
+seekBar.addEventListener('touchstart', function() { seeking = true; });
+seekBar.addEventListener('change', function() {
+  if (audio.duration) audio.currentTime = (seekBar.value / 100) * audio.duration;
+  seeking = false;
+});
+audio.addEventListener('timeupdate', function() {
+  var el = document.getElementById('player-time');
+  if (!audio.duration) { el.textContent = ''; return; }
+  if (!seeking) seekBar.value = (audio.currentTime / audio.duration) * 100;
+  el.textContent = fmtTime(audio.currentTime) + ' / ' + fmtTime(audio.duration);
+});
+audio.addEventListener('play', updatePlayIcon);
+audio.addEventListener('pause', updatePlayIcon);
+
+function fmtTime(s) { return Math.floor(s/60) + ':' + String(Math.floor(s%60)).padStart(2,'0'); }
+function updatePlayIcon() {
+  document.getElementById('play-icon').innerHTML = audio.paused
+    ? '<path d="M8 5v14l11-7z"/>'
+    : '<path d="M6 19h4V5H6zm8-14v14h4V5z"/>';
+}
+
+function playIndex(idx) {
+  if (!playlist.length) return;
+  if (idx < 0) idx = 0;
+  if (idx >= playlist.length) { audio.pause(); return; }
+  currentIndex = idx;
+  var t = playlist[idx];
+  audio.src = '/music/' + encodeURI(t.file.replace(/.*\/music\//, ''));
+  audio.play();
+  document.getElementById('player-info').innerHTML =
+    '<div class="player-track-title">' + esc(t.title) + '</div>' +
+    '<div class="player-track-meta">' + esc(t.artist) + ' &middot; ' + esc(t.album) + '</div>';
+  document.querySelectorAll('.result-row').forEach(function(r, i) { r.classList.toggle('playing', i === idx); });
+  drawCurve();
+}
+
+document.getElementById('play-btn').addEventListener('click', function() {
+  if (!audio.src && playlist.length) { playIndex(0); return; }
+  if (!audio.src) return;
+  audio.paused ? audio.play() : audio.pause();
+});
+document.getElementById('prev-btn').addEventListener('click', function() {
+  if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+  playIndex(currentIndex - 1);
+});
+document.getElementById('next-btn').addEventListener('click', function() { playIndex(currentIndex + 1); });
+
+function esc(s) { var d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+
+// ── Init ──
+async function init() {
+  try {
+    var res = await fetch('/api/tracks');
+    var data = await res.json();
+    allTracks = Array.isArray(data) ? data : (data.tracks || []);
+    document.getElementById('status').textContent = allTracks.length + ' tracks';
+    resizeCanvas();
+  } catch(e) {
+    document.getElementById('status').textContent = 'Failed to load';
+  }
+}
+
+window.addEventListener('resize', resizeCanvas);
+init();
+</script>
+</body>
+</html>

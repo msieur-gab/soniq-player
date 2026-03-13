@@ -1,0 +1,899 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Soniq Lab — Sonic Gravity</title>
+<style>
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #0e0e10; color: #e8e6e3;
+    height: 100vh; overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: 9999;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    background-repeat: repeat; background-size: 256px 256px; opacity: 0.4;
+  }
+
+  .top-bar {
+    display: flex; align-items: center; gap: 16px;
+    padding: 16px 24px; border-bottom: 1px solid #1e1e22;
+  }
+  .top-bar a { color: #6e6d6a; text-decoration: none; font-size: 13px; transition: color 0.2s; }
+  .top-bar a:hover { color: #e8e6e3; }
+  .top-bar h1 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; font-size: 20px; }
+  .top-bar .status { font-size: 12px; color: #6e6d6a; margin-left: auto; }
+
+  /* Search area in top bar */
+  .search-wrap {
+    position: relative; flex: 1; max-width: 360px;
+  }
+  .search-wrap input {
+    width: 100%; padding: 7px 12px;
+    background: #1a1a1e; border: 1px solid #2a2a2e; border-radius: 6px;
+    color: #e8e6e3; font-family: inherit; font-size: 12px; outline: none;
+    transition: border-color 0.15s;
+  }
+  .search-wrap input:focus { border-color: #4a4a4e; }
+  .search-wrap input::placeholder { color: #4a4a4a; }
+
+  .search-results {
+    position: absolute; top: 100%; left: 0; right: 0;
+    background: #1a1a1e; border: 1px solid #2a2a2e; border-top: none;
+    border-radius: 0 0 6px 6px;
+    max-height: 320px; overflow-y: auto; z-index: 200;
+    display: none;
+  }
+  .search-results.open { display: block; }
+  .search-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 12px; cursor: grab; transition: background 0.1s;
+    border-bottom: 1px solid #222226;
+  }
+  .search-item:last-child { border-bottom: none; }
+  .search-item:hover { background: rgba(196,112,75,0.08); }
+  .search-item:active { cursor: grabbing; }
+  .search-item .si-icon {
+    width: 24px; height: 24px; border-radius: 50%;
+    background: #2a2a2e; display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0; font-size: 10px; color: #6e6d6a;
+  }
+  .search-item .si-info { flex: 1; min-width: 0; }
+  .search-item .si-title { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .search-item .si-meta { font-size: 10px; color: #5a5a58; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .search-item .si-hint { font-size: 9px; color: #4a4a4a; flex-shrink: 0; }
+
+  .search-results::-webkit-scrollbar { width: 4px; }
+  .search-results::-webkit-scrollbar-thumb { background: #2a2a2e; border-radius: 2px; }
+
+  /* Controls row */
+  .controls-row {
+    display: flex; align-items: center; gap: 16px;
+    padding: 8px 24px; border-bottom: 1px solid #1e1e22;
+    flex-shrink: 0;
+  }
+  .ctrl-group { display: flex; align-items: center; gap: 6px; }
+  .ctrl-label { font-size: 10px; color: #5a5a58; white-space: nowrap; }
+  .ctrl-val { font-size: 10px; color: #c4704b; width: 28px; font-variant-numeric: tabular-nums; }
+  .ctrl-group input[type="range"] {
+    width: 80px; -webkit-appearance: none; appearance: none;
+    height: 3px; background: #2a2a2e; border-radius: 2px; outline: none; cursor: pointer;
+  }
+  .ctrl-group input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 10px; height: 10px;
+    border-radius: 50%; background: #c4704b; cursor: pointer;
+  }
+  .ctrl-btn {
+    font-family: system-ui, -apple-system, sans-serif; font-size: 10px;
+    padding: 3px 10px; border-radius: 10px;
+    background: none; border: 1px solid #2a2a2e;
+    color: #5a5a58; cursor: pointer; transition: all 0.15s;
+  }
+  .ctrl-btn:hover { border-color: #4a4a4e; color: #e8e6e3; }
+  .ctrl-spacer { flex: 1; }
+  .seed-label {
+    font-size: 11px; color: #6e6d6a;
+  }
+  .seed-label strong { color: #c4704b; font-weight: 400; }
+
+  /* Canvas — the hero */
+  .graph-area {
+    flex: 1; position: relative; overflow: hidden; min-height: 0;
+  }
+  .graph-area canvas { width: 100%; height: 100%; display: block; }
+
+  /* Drop zone hint */
+  .drop-hint {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    pointer-events: none; transition: opacity 0.3s;
+    opacity: 0;
+  }
+  .drop-hint.visible { opacity: 1; }
+  .drop-hint-inner {
+    border: 2px dashed #2a2a2e; border-radius: 16px;
+    padding: 40px 60px; text-align: center;
+  }
+  .drop-hint-inner .dh-icon { font-size: 28px; color: #2a2a2e; margin-bottom: 8px; }
+  .drop-hint-inner .dh-text { font-size: 13px; color: #3a3a3a; }
+
+  /* Empty state */
+  .empty-state {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    pointer-events: none;
+  }
+  .empty-state .es-icon { font-size: 36px; color: #1e1e22; margin-bottom: 12px; }
+  .empty-state .es-text { font-size: 14px; color: #3a3a3a; line-height: 1.7; text-align: center; }
+
+  /* Track tooltip */
+  .track-tooltip {
+    position: fixed; z-index: 150;
+    background: #1a1a1e; border: 1px solid #2a2a2e; border-radius: 8px;
+    padding: 10px 14px; pointer-events: none;
+    opacity: 0; transition: opacity 0.15s;
+    max-width: 260px;
+  }
+  .track-tooltip.visible { opacity: 1; }
+  .tt-title { font-size: 12px; margin-bottom: 2px; }
+  .tt-meta { font-size: 10px; color: #5a5a58; margin-bottom: 6px; }
+  .tt-sim { font-size: 10px; color: #c4704b; }
+  .tt-bars { display: flex; gap: 2px; margin-top: 6px; }
+  .tt-bar { width: 3px; border-radius: 1px; background: #c4704b; }
+
+  /* --- Player --- */
+  .player-bar {
+    display: flex; align-items: center; gap: 12px;
+    height: 56px; padding: 0 24px;
+    border-top: 1px solid #1e1e22; background: #141416;
+    flex-shrink: 0;
+  }
+  .player-btn {
+    background: none; border: none; cursor: pointer;
+    color: #888; padding: 4px; transition: color 0.15s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .player-btn:hover { color: #e8e6e3; }
+  .player-btn svg { width: 20px; height: 20px; fill: currentColor; }
+  .player-btn.play-btn svg { width: 24px; height: 24px; }
+  .player-track-info { flex: 1; min-width: 0; }
+  .player-track-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .player-track-meta { font-size: 11px; color: #5a5a58; margin-top: 1px; }
+  .player-seek {
+    flex: 1; max-width: 280px; -webkit-appearance: none; appearance: none;
+    height: 3px; background: #2a2a2e; border-radius: 2px; outline: none; cursor: pointer;
+  }
+  .player-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; border-radius: 50%; background: #c4704b; cursor: pointer; }
+  .player-time { font-size: 11px; color: #5a5a58; font-variant-numeric: tabular-nums; min-width: 80px; text-align: right; }
+  .player-idle { font-size: 12px; color: #4a4a4a; }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <a href="index.html">&larr; Prototypes</a>
+  <h1>Sonic Gravity</h1>
+  <div class="search-wrap">
+    <input type="text" id="search" placeholder="Search a track to drop in..." autocomplete="off">
+    <div class="search-results" id="search-results"></div>
+  </div>
+  <span class="status" id="status">Loading...</span>
+</div>
+
+<div class="controls-row" id="controls-row">
+  <div class="ctrl-group">
+    <span class="ctrl-label">Neighbors</span>
+    <input type="range" id="count-slider" min="15" max="100" value="40">
+    <span class="ctrl-val" id="count-val">40</span>
+  </div>
+  <div class="ctrl-group">
+    <span class="ctrl-label">Min similarity</span>
+    <input type="range" id="threshold-slider" min="70" max="99" value="85">
+    <span class="ctrl-val" id="threshold-val">85%</span>
+  </div>
+  <button class="ctrl-btn" id="btn-clear">Clear</button>
+  <div class="ctrl-spacer"></div>
+  <div class="seed-label" id="seed-label"></div>
+</div>
+
+<div style="display:flex;flex-direction:column;height:calc(100vh - 57px - 38px - 56px);">
+  <div class="graph-area" id="graph-area">
+    <canvas id="graph-canvas"></canvas>
+    <div class="empty-state" id="empty-state">
+      <div class="es-icon">&#9673;</div>
+      <div class="es-text">Search for a track above<br>and drag it here to explore its neighborhood</div>
+    </div>
+    <div class="drop-hint" id="drop-hint">
+      <div class="drop-hint-inner">
+        <div class="dh-icon">&#9673;</div>
+        <div class="dh-text">Drop to set as seed</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="track-tooltip" id="tooltip">
+  <div class="tt-title" id="tt-title"></div>
+  <div class="tt-meta" id="tt-meta"></div>
+  <div class="tt-sim" id="tt-sim"></div>
+  <div class="tt-bars" id="tt-bars"></div>
+</div>
+
+<div class="player-bar">
+  <button class="player-btn" id="prev-btn">
+    <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+  </button>
+  <button class="player-btn play-btn" id="play-btn">
+    <svg viewBox="0 0 24 24" id="play-icon"><path d="M8 5v14l11-7z"/></svg>
+  </button>
+  <button class="player-btn" id="next-btn">
+    <svg viewBox="0 0 24 24"><path d="M16 18h2V6h-2zM6 18l8.5-6L6 6z"/></svg>
+  </button>
+  <div class="player-track-info" id="player-info">
+    <span class="player-idle">Drop a seed track to start</span>
+  </div>
+  <input type="range" class="player-seek" id="seek-bar" min="0" max="100" value="0">
+  <span class="player-time" id="player-time"></span>
+</div>
+
+<script>
+// ── Data ──
+var CLS_KEYS = ['happy','sad','relaxed','aggressive','party','acoustic','danceable','instrumental','vocal','tonal','atonal','radiant','somber'];
+var allTracks = [];
+var seedTrack = null;
+var nodes = []; // { track, sim, x, y, vx, vy, targetR, angle, radius }
+var hoveredNode = null;
+var playingNode = null;
+var playlist = []; // flat list for prev/next
+var currentIndex = -1;
+var pathOrder = []; // node indices in playlist order
+var animId = null;
+
+// ── Similarity ──
+function clsVec(t) {
+  var v = [];
+  for (var i = 0; i < CLS_KEYS.length; i++) v.push(t[CLS_KEYS[i]] || 0);
+  v.push(((t.arousal || 5) - 1) / 8);
+  v.push(((t.valence || 5) - 1) / 8);
+  return v;
+}
+
+function cosine(a, b) {
+  var dot = 0, ma = 0, mb = 0;
+  for (var i = 0; i < a.length; i++) { dot += a[i]*b[i]; ma += a[i]*a[i]; mb += b[i]*b[i]; }
+  ma = Math.sqrt(ma); mb = Math.sqrt(mb);
+  return (ma && mb) ? dot / (ma * mb) : 0;
+}
+
+// ── Search ──
+var searchInput = document.getElementById('search');
+var searchResults = document.getElementById('search-results');
+var searchTimeout;
+var searchFiltered = [];
+var dragData = null;
+
+searchInput.addEventListener('input', function() {
+  clearTimeout(searchTimeout);
+  searchTimeout = setTimeout(doSearch, 150);
+});
+searchInput.addEventListener('focus', function() {
+  if (searchInput.value.trim()) doSearch();
+});
+document.addEventListener('click', function(e) {
+  if (!e.target.closest('.search-wrap')) searchResults.classList.remove('open');
+});
+
+function doSearch() {
+  var q = searchInput.value.trim().toLowerCase();
+  if (!q) { searchResults.classList.remove('open'); return; }
+  searchFiltered = [];
+  for (var i = 0; i < allTracks.length; i++) {
+    var t = allTracks[i];
+    if ((t.title||'').toLowerCase().indexOf(q) >= 0 ||
+        (t.artist||'').toLowerCase().indexOf(q) >= 0 ||
+        (t.album||'').toLowerCase().indexOf(q) >= 0) {
+      searchFiltered.push(t);
+      if (searchFiltered.length >= 40) break;
+    }
+  }
+  renderSearch();
+}
+
+function renderSearch() {
+  if (!searchFiltered.length) {
+    searchResults.innerHTML = '<div style="padding:12px;font-size:11px;color:#4a4a4a;text-align:center">No matches</div>';
+    searchResults.classList.add('open');
+    return;
+  }
+  searchResults.innerHTML = searchFiltered.map(function(t, i) {
+    return '<div class="search-item" data-idx="' + i + '" draggable="true">' +
+      '<div class="si-icon">&#9835;</div>' +
+      '<div class="si-info">' +
+        '<div class="si-title">' + esc(t.title) + '</div>' +
+        '<div class="si-meta">' + esc(t.artist) + ' &middot; ' + esc(t.album) + '</div>' +
+      '</div>' +
+      '<div class="si-hint">tap to seed</div>' +
+    '</div>';
+  }).join('');
+  searchResults.classList.add('open');
+
+  // Drag + click handlers
+  searchResults.querySelectorAll('.search-item').forEach(function(el) {
+    var idx = parseInt(el.dataset.idx);
+
+    el.addEventListener('dragstart', function(e) {
+      dragData = searchFiltered[idx];
+      e.dataTransfer.effectAllowed = 'copy';
+      e.dataTransfer.setData('text/plain', '');
+      document.getElementById('drop-hint').classList.add('visible');
+    });
+    el.addEventListener('dragend', function() {
+      dragData = null;
+      document.getElementById('drop-hint').classList.remove('visible');
+    });
+    // Click as fallback
+    el.addEventListener('click', function() {
+      setSeed(searchFiltered[idx]);
+      searchResults.classList.remove('open');
+      searchInput.blur();
+    });
+  });
+}
+
+// ── Drop zone ──
+var graphArea = document.getElementById('graph-area');
+graphArea.addEventListener('dragover', function(e) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+graphArea.addEventListener('drop', function(e) {
+  e.preventDefault();
+  document.getElementById('drop-hint').classList.remove('visible');
+  if (dragData) {
+    setSeed(dragData);
+    dragData = null;
+    searchResults.classList.remove('open');
+  }
+});
+
+// ── Set seed & build graph ──
+function setSeed(track) {
+  seedTrack = track;
+  document.getElementById('empty-state').style.display = 'none';
+  document.getElementById('seed-label').innerHTML = 'Seed: <strong>' + esc(track.title) + '</strong> — ' + esc(track.artist);
+  searchInput.value = '';
+  buildGraph();
+}
+
+function buildGraph() {
+  if (!seedTrack) return;
+  var maxCount = parseInt(document.getElementById('count-slider').value);
+  var minSim = parseInt(document.getElementById('threshold-slider').value) / 100;
+  var seedVec = clsVec(seedTrack);
+
+  // Score all tracks
+  var scored = [];
+  for (var i = 0; i < allTracks.length; i++) {
+    var t = allTracks[i];
+    if (t === seedTrack) continue;
+    var sim = cosine(seedVec, clsVec(t));
+    if (sim >= minSim) scored.push({ track: t, sim: sim });
+  }
+  scored.sort(function(a, b) { return b.sim - a.sim; });
+  if (scored.length > maxCount) scored = scored.slice(0, maxCount);
+
+  // Create nodes with initial positions in a circle
+  var cx = canvas.width / devicePixelRatio / 2;
+  var cy = canvas.height / devicePixelRatio / 2;
+  var maxR = Math.min(cx, cy) * 0.85;
+
+  // Normalize distances relative to the similarity range in this set
+  var simMax = scored.length ? scored[0].sim : 1;
+  var simMin = scored.length ? scored[scored.length - 1].sim : 0;
+  var simSpan = simMax - simMin || 0.01;
+
+  nodes = scored.map(function(s, i) {
+    var angle = (i / scored.length) * Math.PI * 2 + Math.random() * 0.3;
+    // Map similarity to radius: most similar = close, least similar = edge
+    // Normalize within this result set so dots always spread across full radius
+    var normDist = (simMax - s.sim) / simSpan; // 0 (most similar) → 1 (least)
+    var targetR = 30 + normDist * (maxR - 30);
+    // Initial position: scattered
+    var startR = 50 + Math.random() * maxR * 0.8;
+    return {
+      track: s.track,
+      sim: s.sim,
+      x: cx + Math.cos(angle) * startR,
+      y: cy + Math.sin(angle) * startR,
+      vx: 0, vy: 0,
+      targetR: targetR,
+      angle: angle,
+      radius: nodeSizeForTrack(s.track),
+    };
+  });
+
+  // Playlist order = similarity to seed (closest first → farthest last)
+  // This matches the visual layout: center outward
+  var sortedIndices = [];
+  for (var i = 0; i < nodes.length; i++) sortedIndices.push(i);
+  sortedIndices.sort(function(a, b) { return nodes[b].sim - nodes[a].sim; });
+
+  playlist = [seedTrack];
+  pathOrder = sortedIndices;
+  for (var i = 0; i < sortedIndices.length; i++) {
+    nodes[sortedIndices[i]].order = i;
+    playlist.push(nodes[sortedIndices[i]].track);
+  }
+  currentIndex = -1;
+  playingNode = null;
+
+  startSimulation();
+}
+
+function nodeSizeForTrack(t) {
+  // Size by energy: more energetic = larger
+  var e = (t.danceable || 0) * 0.4 + (((t.arousal || 5) - 1) / 8) * 0.4 + (t.party || 0) * 0.2;
+  return 6 + e * 8;
+}
+
+function nodeColorForTrack(t) {
+  // Same mood-blend as sonic-flow
+  var r = Math.round(80 + (t.aggressive || 0) * 120 + (t.happy || 0) * 40);
+  var g = Math.round(80 + (t.relaxed || 0) * 80 + (t.acoustic || 0) * 40);
+  var b = Math.round(100 + (t.sad || 0) * 80 + (t.somber || 0) * 60);
+  return 'rgb(' + Math.min(r, 220) + ',' + Math.min(g, 200) + ',' + Math.min(b, 220) + ')';
+}
+
+// ── Force simulation ──
+var SIM_DAMPING = 0.88;
+var SIM_STEPS = 0;
+var MAX_STEPS = 300;
+
+function startSimulation() {
+  SIM_STEPS = 0;
+  if (animId) cancelAnimationFrame(animId);
+  tick();
+}
+
+function tick() {
+  var cx = canvas.width / devicePixelRatio / 2;
+  var cy = canvas.height / devicePixelRatio / 2;
+  var alpha = Math.max(0.01, 1 - SIM_STEPS / MAX_STEPS); // cooling
+
+  for (var i = 0; i < nodes.length; i++) {
+    var n = nodes[i];
+    // Attraction toward target orbit
+    var dx = n.x - cx;
+    var dy = n.y - cy;
+    var dist = Math.sqrt(dx * dx + dy * dy) || 1;
+    var angle = Math.atan2(dy, dx);
+
+    // Pull toward target radius
+    var rDiff = dist - n.targetR;
+    n.vx -= (dx / dist) * rDiff * 0.04 * alpha;
+    n.vy -= (dy / dist) * rDiff * 0.04 * alpha;
+
+    // Gentle angular spread — push away from nearby nodes
+    for (var j = i + 1; j < nodes.length; j++) {
+      var m = nodes[j];
+      var ddx = n.x - m.x;
+      var ddy = n.y - m.y;
+      var dd = Math.sqrt(ddx * ddx + ddy * ddy) || 1;
+      var minDist = n.radius + m.radius + 4;
+      if (dd < minDist * 3) {
+        var force = (minDist * 3 - dd) * 0.03 * alpha;
+        var fx = (ddx / dd) * force;
+        var fy = (ddy / dd) * force;
+        n.vx += fx; n.vy += fy;
+        m.vx -= fx; m.vy -= fy;
+      }
+    }
+
+    // Keep away from center (don't overlap seed)
+    if (dist < 24) {
+      n.vx += (dx / dist) * 2;
+      n.vy += (dy / dist) * 2;
+    }
+  }
+
+  // Apply velocities
+  for (var i = 0; i < nodes.length; i++) {
+    var n = nodes[i];
+    n.vx *= SIM_DAMPING;
+    n.vy *= SIM_DAMPING;
+    n.x += n.vx;
+    n.y += n.vy;
+  }
+
+  SIM_STEPS++;
+  drawGraph();
+  animId = requestAnimationFrame(tick);
+}
+
+// ── Canvas ──
+var canvas = document.getElementById('graph-canvas');
+var ctx = canvas.getContext('2d');
+
+function resizeCanvas() {
+  var area = document.getElementById('graph-area');
+  var rect = area.getBoundingClientRect();
+  canvas.width = rect.width * devicePixelRatio;
+  canvas.height = rect.height * devicePixelRatio;
+  canvas.style.width = rect.width + 'px';
+  canvas.style.height = rect.height + 'px';
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  if (seedTrack) buildGraph();
+}
+
+function drawGraph() {
+  var w = canvas.width / devicePixelRatio;
+  var h = canvas.height / devicePixelRatio;
+  var cx = w / 2, cy = h / 2;
+  ctx.clearRect(0, 0, w, h);
+
+  if (!seedTrack) return;
+
+  // Orbit rings (faint)
+  ctx.strokeStyle = '#1a1a1e';
+  ctx.lineWidth = 1;
+  var maxR = Math.min(cx, cy) * 0.85;
+  for (var r = 0; r < 4; r++) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, maxR * (r + 1) / 4, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Playlist path: seed → node chain in nearest-neighbor order
+  if (pathOrder.length > 0) {
+    // Played portion (brighter)
+    if (currentIndex > 0) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      for (var i = 0; i < pathOrder.length && i < currentIndex; i++) {
+        ctx.lineTo(nodes[pathOrder[i]].x, nodes[pathOrder[i]].y);
+      }
+      ctx.strokeStyle = 'rgba(196,112,75,0.5)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    // Upcoming portion (faint)
+    ctx.beginPath();
+    var startIdx = Math.max(0, currentIndex - 1);
+    if (currentIndex <= 0) {
+      ctx.moveTo(cx, cy);
+      startIdx = 0;
+    } else {
+      ctx.moveTo(nodes[pathOrder[startIdx]].x, nodes[pathOrder[startIdx]].y);
+      startIdx++;
+    }
+    for (var i = startIdx; i < pathOrder.length; i++) {
+      ctx.lineTo(nodes[pathOrder[i]].x, nodes[pathOrder[i]].y);
+    }
+    ctx.strokeStyle = 'rgba(196,112,75,0.12)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Order numbers
+    for (var i = 0; i < pathOrder.length; i++) {
+      var n = nodes[pathOrder[i]];
+      ctx.font = '8px system-ui';
+      ctx.fillStyle = i < currentIndex ? 'rgba(196,112,75,0.5)' : 'rgba(196,112,75,0.25)';
+      ctx.textAlign = 'center';
+      ctx.fillText(i + 1, n.x, n.y + n.radius + 10);
+    }
+  }
+
+  // Nodes
+  for (var i = 0; i < nodes.length; i++) {
+    var n = nodes[i];
+    var isHovered = n === hoveredNode;
+    var isPlaying = n === playingNode;
+    var r = isHovered ? n.radius * 1.5 : isPlaying ? n.radius * 1.3 : n.radius;
+
+    ctx.beginPath();
+    ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = isPlaying ? '#c4704b' : nodeColorForTrack(n.track);
+    ctx.globalAlpha = isHovered || isPlaying ? 1 : 0.8;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    if (isHovered || isPlaying) {
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, r + 3, 0, Math.PI * 2);
+      ctx.strokeStyle = isPlaying ? '#c4704b' : '#e8e6e3';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    // Label for hovered
+    if (isHovered) {
+      ctx.font = '11px system-ui';
+      ctx.fillStyle = '#e8e6e3';
+      ctx.textAlign = 'center';
+      ctx.fillText(n.track.title, n.x, n.y - r - 8);
+      ctx.font = '9px system-ui';
+      ctx.fillStyle = '#6e6d6a';
+      ctx.fillText(n.track.artist, n.x, n.y - r - 22);
+    }
+  }
+
+  // Seed node (center)
+  ctx.beginPath();
+  ctx.arc(cx, cy, 14, 0, Math.PI * 2);
+  ctx.fillStyle = '#c4704b';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(196,112,75,0.3)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Seed label
+  ctx.font = '12px system-ui';
+  ctx.fillStyle = '#e8e6e3';
+  ctx.textAlign = 'center';
+  ctx.fillText(seedTrack.title, cx, cy - 26);
+  ctx.font = '10px system-ui';
+  ctx.fillStyle = '#6e6d6a';
+  ctx.fillText(seedTrack.artist, cx, cy - 40);
+}
+
+// ── Interaction (mouse + touch) ──
+var tooltip = document.getElementById('tooltip');
+var touchHitRadius = 20; // larger hit area for touch
+
+function hitTest(mx, my, extraRadius) {
+  var extra = extraRadius || 0;
+  // Check seed
+  var gcx = canvas.width / devicePixelRatio / 2;
+  var gcy = canvas.height / devicePixelRatio / 2;
+  var sdx = mx - gcx, sdy = my - gcy;
+  if (seedTrack && sdx * sdx + sdy * sdy < (18 + extra) * (18 + extra)) {
+    return { type: 'seed' };
+  }
+  // Check nodes
+  for (var i = nodes.length - 1; i >= 0; i--) {
+    var n = nodes[i];
+    var dx = mx - n.x, dy = my - n.y;
+    var hr = n.radius + 6 + extra;
+    if (dx * dx + dy * dy < hr * hr) {
+      return { type: 'node', node: n };
+    }
+  }
+  return null;
+}
+
+function showTooltip(n, screenX, screenY) {
+  tooltip.classList.add('visible');
+  tooltip.style.left = (screenX + 16) + 'px';
+  tooltip.style.top = (screenY - 10) + 'px';
+  document.getElementById('tt-title').textContent = n.track.title;
+  document.getElementById('tt-meta').textContent = n.track.artist + ' — ' + n.track.album;
+  document.getElementById('tt-sim').textContent = (n.sim * 100).toFixed(1) + '% similar';
+  var keys = ['danceable','acoustic','relaxed','aggressive','instrumental'];
+  document.getElementById('tt-bars').innerHTML = keys.map(function(k) {
+    var v = n.track[k] || 0;
+    return '<div style="text-align:center"><div class="tt-bar" style="height:' + (v * 24 + 2) + 'px"></div><div style="font-size:7px;color:#4a4a4a;margin-top:2px">' + k.slice(0,3) + '</div></div>';
+  }).join('');
+}
+
+function tapNode(n) {
+  var idx = playlist.indexOf(n.track);
+  playTrack(n.track, idx >= 0 ? idx : 0);
+  playingNode = n;
+  drawGraph();
+}
+
+// ── Mouse ──
+canvas.addEventListener('mousemove', function(e) {
+  var rect = canvas.getBoundingClientRect();
+  var mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  var hit = hitTest(mx, my, 0);
+
+  hoveredNode = (hit && hit.type === 'node') ? hit.node : null;
+  canvas.style.cursor = hit ? 'pointer' : 'default';
+
+  if (hoveredNode) {
+    showTooltip(hoveredNode, e.clientX, e.clientY);
+  } else {
+    tooltip.classList.remove('visible');
+  }
+  drawGraph();
+});
+
+canvas.addEventListener('mouseleave', function() {
+  hoveredNode = null;
+  tooltip.classList.remove('visible');
+  drawGraph();
+});
+
+canvas.addEventListener('click', function(e) {
+  var rect = canvas.getBoundingClientRect();
+  var hit = hitTest(e.clientX - rect.left, e.clientY - rect.top, 0);
+  if (!hit) return;
+  if (hit.type === 'seed') { playTrack(seedTrack, 0); playingNode = null; drawGraph(); }
+  else if (hit.type === 'node') tapNode(hit.node);
+});
+
+canvas.addEventListener('dblclick', function(e) {
+  var rect = canvas.getBoundingClientRect();
+  var hit = hitTest(e.clientX - rect.left, e.clientY - rect.top, 0);
+  if (hit && hit.type === 'node') setSeed(hit.node.track);
+});
+
+// ── Touch ──
+var touchStartTime = 0;
+var touchStartHit = null;
+var touchMoved = false;
+
+canvas.addEventListener('touchstart', function(e) {
+  e.preventDefault();
+  var touch = e.touches[0];
+  var rect = canvas.getBoundingClientRect();
+  var mx = touch.clientX - rect.left, my = touch.clientY - rect.top;
+  touchStartTime = Date.now();
+  touchStartHit = hitTest(mx, my, touchHitRadius);
+  touchMoved = false;
+
+  // Show tooltip immediately on touch
+  if (touchStartHit && touchStartHit.type === 'node') {
+    hoveredNode = touchStartHit.node;
+    showTooltip(touchStartHit.node, touch.clientX, touch.clientY);
+    drawGraph();
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', function(e) {
+  e.preventDefault();
+  touchMoved = true;
+  var touch = e.touches[0];
+  var rect = canvas.getBoundingClientRect();
+  var mx = touch.clientX - rect.left, my = touch.clientY - rect.top;
+  var hit = hitTest(mx, my, touchHitRadius);
+
+  hoveredNode = (hit && hit.type === 'node') ? hit.node : null;
+  if (hoveredNode) {
+    showTooltip(hoveredNode, touch.clientX, touch.clientY);
+  } else {
+    tooltip.classList.remove('visible');
+  }
+  drawGraph();
+}, { passive: false });
+
+canvas.addEventListener('touchend', function(e) {
+  e.preventDefault();
+  var elapsed = Date.now() - touchStartTime;
+  tooltip.classList.remove('visible');
+  hoveredNode = null;
+
+  if (!touchStartHit || touchMoved) { drawGraph(); return; }
+
+  if (elapsed > 400) {
+    // Long press → re-seed
+    if (touchStartHit.type === 'node') setSeed(touchStartHit.node.track);
+  } else {
+    // Tap → play
+    if (touchStartHit.type === 'seed') { playTrack(seedTrack, 0); playingNode = null; drawGraph(); }
+    else if (touchStartHit.type === 'node') tapNode(touchStartHit.node);
+  }
+  touchStartHit = null;
+  drawGraph();
+}, { passive: false });
+
+// ── Controls ──
+var rebuildTimeout;
+function debouncedRebuild() {
+  clearTimeout(rebuildTimeout);
+  rebuildTimeout = setTimeout(function() { if (seedTrack) buildGraph(); }, 120);
+}
+document.getElementById('count-slider').addEventListener('input', function() {
+  document.getElementById('count-val').textContent = this.value;
+  debouncedRebuild();
+});
+document.getElementById('threshold-slider').addEventListener('input', function() {
+  document.getElementById('threshold-val').textContent = this.value + '%';
+  debouncedRebuild();
+});
+document.getElementById('btn-clear').addEventListener('click', function() {
+  seedTrack = null; nodes = []; playlist = []; currentIndex = -1;
+  playingNode = null; hoveredNode = null;
+  document.getElementById('empty-state').style.display = '';
+  document.getElementById('seed-label').innerHTML = '';
+  if (animId) cancelAnimationFrame(animId);
+  var w = canvas.width / devicePixelRatio;
+  var h = canvas.height / devicePixelRatio;
+  ctx.clearRect(0, 0, w, h);
+});
+
+// ── Audio ──
+var audio = new Audio();
+audio.addEventListener('ended', function() {
+  if (currentIndex >= 0 && currentIndex < playlist.length - 1) {
+    currentIndex++;
+    var t = playlist[currentIndex];
+    playTrack(t, currentIndex);
+    // Find matching node
+    playingNode = null;
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i].track === t) { playingNode = nodes[i]; break; }
+    }
+    drawGraph();
+  }
+});
+var seeking = false;
+var seekBar = document.getElementById('seek-bar');
+seekBar.addEventListener('mousedown', function() { seeking = true; });
+seekBar.addEventListener('touchstart', function() { seeking = true; });
+seekBar.addEventListener('change', function() {
+  if (audio.duration) audio.currentTime = (seekBar.value / 100) * audio.duration;
+  seeking = false;
+});
+audio.addEventListener('timeupdate', function() {
+  var el = document.getElementById('player-time');
+  if (!audio.duration) { el.textContent = ''; return; }
+  if (!seeking) seekBar.value = (audio.currentTime / audio.duration) * 100;
+  el.textContent = fmtTime(audio.currentTime) + ' / ' + fmtTime(audio.duration);
+});
+audio.addEventListener('play', updatePlayIcon);
+audio.addEventListener('pause', updatePlayIcon);
+
+function fmtTime(s) { return Math.floor(s/60) + ':' + String(Math.floor(s%60)).padStart(2,'0'); }
+function updatePlayIcon() {
+  document.getElementById('play-icon').innerHTML = audio.paused
+    ? '<path d="M8 5v14l11-7z"/>'
+    : '<path d="M6 19h4V5H6zm8-14v14h4V5z"/>';
+}
+
+function playTrack(t, idx) {
+  currentIndex = idx;
+  audio.src = '/music/' + encodeURI(t.file.replace(/.*\/music\//, ''));
+  audio.play();
+  document.getElementById('player-info').innerHTML =
+    '<div class="player-track-title">' + esc(t.title) + '</div>' +
+    '<div class="player-track-meta">' + esc(t.artist) + ' &middot; ' + esc(t.album) + '</div>';
+}
+
+document.getElementById('play-btn').addEventListener('click', function() {
+  if (!audio.src && playlist.length) { playTrack(playlist[0], 0); return; }
+  if (!audio.src) return;
+  audio.paused ? audio.play() : audio.pause();
+});
+document.getElementById('prev-btn').addEventListener('click', function() {
+  if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+  if (currentIndex > 0) {
+    currentIndex--;
+    playTrack(playlist[currentIndex], currentIndex);
+  }
+});
+document.getElementById('next-btn').addEventListener('click', function() {
+  if (currentIndex < playlist.length - 1) {
+    currentIndex++;
+    playTrack(playlist[currentIndex], currentIndex);
+  }
+});
+
+function esc(s) { var d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+
+// ── Init ──
+async function init() {
+  try {
+    var res = await fetch('/api/tracks');
+    var data = await res.json();
+    allTracks = Array.isArray(data) ? data : (data.tracks || []);
+    document.getElementById('status').textContent = allTracks.length + ' tracks';
+    resizeCanvas();
+  } catch(e) {
+    document.getElementById('status').textContent = 'Failed to load';
+  }
+}
+
+window.addEventListener('resize', resizeCanvas);
+init();
+</script>
+</body>
+</html>
