@@ -331,16 +331,13 @@ function removeArtist(idx) {
 
 function renderArtistBar() {
   var bar = document.getElementById('artist-bar');
-  var empty = document.getElementById('artist-empty');
+  var hint = document.getElementById('drag-hint');
   if (!selectedArtists.length) {
-    bar.innerHTML = '';
-    bar.appendChild(empty);
-    empty.style.display = '';
-    document.getElementById('drag-hint').style.display = 'none';
+    bar.innerHTML = '<span class="artist-empty">Add artists above to see their sonic connections</span>';
+    hint.style.display = 'none';
     return;
   }
-  empty.style.display = 'none';
-  document.getElementById('drag-hint').style.display = '';
+  hint.style.display = '';
 
   bar.innerHTML = selectedArtists.map(function(name, i) {
     var c = ARTIST_PALETTE[i % ARTIST_PALETTE.length];
@@ -403,8 +400,8 @@ function drawSankey() {
 
   // ── Artist nodes (left) ──
   var numA = profiles.length;
-  var artistGap = 10;
-  var artistH = Math.min(50, (usableH - (numA - 1) * artistGap) / numA);
+  var artistGap = 12;
+  var artistH = Math.min(60, (usableH - (numA - 1) * artistGap) / numA);
   var artistTotalH = numA * artistH + (numA - 1) * artistGap;
   var artistStartY = marginY + (usableH - artistTotalH) / 2;
 
@@ -501,17 +498,18 @@ function drawSankey() {
     for (var i = 0; i < flows[f].flows.length; i++) {
       var fl = flows[f].flows[i];
       var dC = DIMENSIONS[fl.dIdx].color;
-      // Blend artist and dimension colors
-      var r = Math.round(aC[0] * 0.3 + dC[0] * 0.7);
-      var g = Math.round(aC[1] * 0.3 + dC[1] * 0.7);
-      var b = Math.round(aC[2] * 0.3 + dC[2] * 0.7);
-      var alpha = 0.15 + fl.val * 0.2;
+      // Artist-dominant blend so each artist's flows are distinguishable
+      var r = Math.round(aC[0] * 0.6 + dC[0] * 0.4);
+      var g = Math.round(aC[1] * 0.6 + dC[1] * 0.4);
+      var b = Math.round(aC[2] * 0.6 + dC[2] * 0.4);
+      var alpha = 0.22 + fl.val * 0.25;
 
       var x1 = leftBarX + leftBarW;
       var x2 = rightBarX;
       var cpx1 = x1 + cpOffset;
       var cpx2 = x2 - cpOffset;
 
+      // Draw band fill
       ctx.beginPath();
       ctx.moveTo(x1, fl.ay);
       ctx.bezierCurveTo(cpx1, fl.ay, cpx2, fl.dy, x2, fl.dy);
@@ -520,6 +518,16 @@ function drawSankey() {
       ctx.closePath();
       ctx.fillStyle = 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
       ctx.fill();
+
+      // Thin top edge for multi-artist separation
+      if (profiles.length > 1) {
+        ctx.beginPath();
+        ctx.moveTo(x1, fl.ay);
+        ctx.bezierCurveTo(cpx1, fl.ay, cpx2, fl.dy, x2, fl.dy);
+        ctx.strokeStyle = 'rgba(' + aC[0] + ',' + aC[1] + ',' + aC[2] + ',0.25)';
+        ctx.lineWidth = 0.5;
+        ctx.stroke();
+      }
     }
   }
 
@@ -527,8 +535,13 @@ function drawSankey() {
   for (var i = 0; i < artistNodes.length; i++) {
     var an = artistNodes[i];
     var c = an.color;
-    ctx.fillStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.6)';
+
+    // Glow behind bar
+    ctx.shadowColor = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.3)';
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.7)';
     ctx.fillRect(leftBarX, an.y, leftBarW, an.h);
+    ctx.shadowBlur = 0;
 
     // Label
     ctx.font = '11px system-ui';
@@ -539,8 +552,8 @@ function drawSankey() {
 
     // Track count
     ctx.font = '9px system-ui';
-    ctx.fillStyle = '#4a4a4a';
-    ctx.fillText(profiles[i].count + '', leftBarX - 8, an.y + an.h / 2 + 13);
+    ctx.fillStyle = '#5a5a58';
+    ctx.fillText(profiles[i].count + ' tracks', leftBarX - 8, an.y + an.h / 2 + 13);
   }
 
   // ── Draw dimension nodes ──
@@ -550,11 +563,29 @@ function drawSankey() {
     var c = dim.color;
     var isDrag = dp.dragging;
 
-    // Bar
-    ctx.fillStyle = isDrag
-      ? 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.8)'
-      : 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.5)';
-    ctx.fillRect(dp.x, dp.y, rightBarW, dp.h);
+    // Draw per-artist colored segments within the dimension bar
+    var inc = dimIncoming[i];
+    if (inc && inc.items.length > 1) {
+      // Multi-artist: show each artist's contribution as a colored segment
+      for (var si = 0; si < inc.items.length; si++) {
+        var item = inc.items[si];
+        var fl = item.flow;
+        var aC = artistNodes[item.artistIdx].color;
+        // Blend artist color with dimension color
+        var sr = Math.round(aC[0] * 0.4 + c[0] * 0.6);
+        var sg = Math.round(aC[1] * 0.4 + c[1] * 0.6);
+        var sb = Math.round(aC[2] * 0.4 + c[2] * 0.6);
+        var sAlpha = isDrag ? 0.8 : 0.55;
+        ctx.fillStyle = 'rgba(' + sr + ',' + sg + ',' + sb + ',' + sAlpha + ')';
+        ctx.fillRect(dp.x, fl.dy, rightBarW, fl.dh);
+      }
+    } else {
+      // Single artist or no flow: solid dimension color
+      ctx.fillStyle = isDrag
+        ? 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.8)'
+        : 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.5)';
+      ctx.fillRect(dp.x, dp.y, rightBarW, dp.h);
+    }
 
     // Priority number
     ctx.font = '500 10px system-ui';

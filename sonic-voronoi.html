@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Soniq Lab — Sonic Voronoi</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #0a0a0f; color: #e8e6e3;
+    height: 100vh; overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    touch-action: none;
+  }
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: 9999;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    background-repeat: repeat; background-size: 256px 256px; opacity: 0.4;
+  }
+
+  .top-bar {
+    display: flex; align-items: center; gap: 16px;
+    padding: 12px 24px; border-bottom: 1px solid #1a1a1e;
+    position: relative; z-index: 10;
+  }
+  .top-bar a { color: #6e6d6a; text-decoration: none; font-size: 13px; transition: color 0.2s; }
+  .top-bar a:hover { color: #e8e6e3; }
+  .top-bar h1 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; font-size: 20px; }
+  .status { font-size: 11px; color: #4a4a48; margin-left: auto; }
+
+  .main { position: relative; height: calc(100vh - 49px - 56px); overflow: hidden; background: #0e0e10; }
+  .main canvas { display: block; width: 100%; height: 100%; }
+
+  /* Axis edge labels */
+  .axis-label {
+    position: absolute; font-size: 10px; color: rgba(255,255,255,0.12);
+    pointer-events: none; letter-spacing: 1px; text-transform: lowercase;
+    transition: opacity 0.4s;
+  }
+  .axis-label.left { left: 16px; top: 50%; transform: translateY(-50%) rotate(-90deg); transform-origin: center; }
+  .axis-label.right { right: 16px; top: 50%; transform: translateY(-50%) rotate(90deg); transform-origin: center; }
+  .axis-label.top { top: 12px; left: 50%; transform: translateX(-50%); }
+  .axis-label.bottom { bottom: 12px; left: 50%; transform: translateX(-50%); }
+
+  /* Hint text */
+  .hint {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    font-size: 13px; color: #2a2a2a; pointer-events: none;
+    transition: opacity 0.6s;
+  }
+
+  /* Player */
+  .player-bar {
+    display: flex; align-items: center; gap: 12px;
+    height: 56px; padding: 0 24px;
+    border-top: 1px solid #1a1a1e; background: #0e0e12; flex-shrink: 0;
+    position: relative; z-index: 10;
+  }
+  .player-btn {
+    background: none; border: none; cursor: pointer;
+    color: #666; padding: 4px; transition: color 0.15s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .player-btn:hover { color: #e8e6e3; }
+  .player-btn svg { width: 20px; height: 20px; fill: currentColor; }
+  .player-btn.play-btn svg { width: 24px; height: 24px; }
+  .player-track-info { flex: 1; min-width: 0; }
+  .player-track-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .player-track-meta { font-size: 11px; color: #5a5a58; margin-top: 1px; }
+  .player-seek {
+    flex: 1; max-width: 280px; -webkit-appearance: none; appearance: none;
+    height: 3px; background: #2a2a2e; border-radius: 2px; outline: none; cursor: pointer;
+  }
+  .player-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; border-radius: 50%; background: #c4704b; cursor: pointer; }
+  .player-time { font-size: 11px; color: #5a5a58; font-variant-numeric: tabular-nums; min-width: 80px; text-align: right; }
+  .player-idle { font-size: 12px; color: #3a3a3a; }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <a href="index.html">&larr; Prototypes</a>
+  <h1>Sonic Voronoi</h1>
+  <span class="status" id="status">Loading...</span>
+</div>
+
+<div class="main" id="main">
+  <canvas id="canvas"></canvas>
+  <span class="axis-label left">somber</span>
+  <span class="axis-label right">radiant</span>
+  <span class="axis-label top">energetic</span>
+  <span class="axis-label bottom">still</span>
+  <span class="hint" id="hint">Tap to fracture the emotional space</span>
+</div>
+
+<div class="player-bar">
+  <button class="player-btn" id="prev-btn">
+    <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+  </button>
+  <button class="player-btn play-btn" id="play-btn">
+    <svg viewBox="0 0 24 24" id="play-icon"><path d="M8 5v14l11-7z"/></svg>
+  </button>
+  <button class="player-btn" id="next-btn">
+    <svg viewBox="0 0 24 24"><path d="M16 18h2V6h-2zM6 18l8.5-6L6 6z"/></svg>
+  </button>
+  <div class="player-track-info" id="player-info">
+    <span class="player-idle">Fracture the space to explore</span>
+  </div>
+  <input type="range" class="player-seek" id="seek-bar" min="0" max="100" value="0">
+  <span class="player-time" id="player-time"></span>
+</div>
+
+<script>
+var TAU = Math.PI * 2;
+
+// ── Emotion color map ──
+var ECOLORS = {
+  energetic: [196, 112, 75], hypnotic: [139, 107, 155], contemplative: [107, 123, 165],
+  happy: [196, 176, 75], relaxed: [107, 155, 123], somber: [90, 104, 136],
+  aggressive: [185, 80, 80], acoustic: [155, 140, 107], danceable: [210, 120, 90],
+  instrumental: [115, 150, 175], radiant: [210, 185, 120], warm: [175, 140, 105],
+  still: [80, 90, 110], sad: [95, 100, 130]
+};
+
+var EMOTION_NAMES = Object.keys(ECOLORS);
+
+// ── State ──
+var allTracks = [];
+var particles = [];
+var seeds = [];         // { x, y, color, age, expandAnim, trackCount, dominantEmotion }
+var selectedSeedIdx = -1;
+var cellPlaylist = [];  // sorted track indices for selected cell
+var cellPlaylistPos = 0;
+var playingTrackIdx = -1;
+var playedHistory = [];
+var historyIdx = -1;
+var voronoiDirty = true;
+
+// ── Canvas ──
+var canvas = document.getElementById('canvas');
+var ctx = canvas.getContext('2d');
+var mainEl = document.getElementById('main');
+var cw, ch, cx, cy, spread;
+var dpr = window.devicePixelRatio || 1;
+
+// Offscreen voronoi canvas (reduced resolution)
+var VORONOI_SCALE = 4; // 1 voronoi pixel = 4 screen pixels
+var vorCanvas, vorCtx, vorW, vorH;
+
+// Precomputed cell colors: one per seed
+var cellColors = []; // [seedIdx] = [r, g, b]
+// Track-to-cell assignment
+var trackCells = []; // [particleIdx] = seedIdx
+
+function resizeCanvas() {
+  var rect = mainEl.getBoundingClientRect();
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  canvas.style.width = rect.width + 'px';
+  canvas.style.height = rect.height + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cw = rect.width;
+  ch = rect.height;
+  cx = cw / 2;
+  cy = ch / 2;
+  spread = Math.min(cw, ch) * 0.40;
+
+  // Resize offscreen voronoi canvas
+  vorW = Math.ceil(cw / VORONOI_SCALE);
+  vorH = Math.ceil(ch / VORONOI_SCALE);
+  vorCanvas = document.createElement('canvas');
+  vorCanvas.width = vorW;
+  vorCanvas.height = vorH;
+  vorCtx = vorCanvas.getContext('2d');
+
+  if (particles.length) updateHomePositions();
+  voronoiDirty = true;
+}
+
+// ── Projection: luminance x energy ──
+function projectTrack(track) {
+  var x = (track.radiant || 0) + (track.happy || 0) + (track.warm || 0)
+        - (track.somber || 0) - (track.sad || 0);
+  var y = (track.energetic || 0) + (track.aggressive || 0) + (track.restless || 0)
+        - (track.still || 0) - (track.relaxed || 0) - (track.hypnotic || 0);
+  return { x: x, y: y };
+}
+
+function precomputeProjections() {
+  var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  var raw = [];
+  for (var i = 0; i < allTracks.length; i++) {
+    var p = projectTrack(allTracks[i]);
+    raw.push(p);
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  var rx = maxX - minX || 1, ry = maxY - minY || 1;
+  for (var i = 0; i < raw.length; i++) {
+    raw[i].nx = (raw[i].x - minX) / rx * 2 - 1; // -1 to 1
+    raw[i].ny = (raw[i].y - minY) / ry * 2 - 1;
+  }
+  return raw;
+}
+
+var projections = []; // [i] = { nx, ny }
+
+function updateHomePositions() {
+  for (var i = 0; i < particles.length; i++) {
+    var pr = projections[i];
+    particles[i].homeX = cx + pr.nx * spread;
+    particles[i].homeY = cy - pr.ny * spread;
+  }
+}
+
+function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+// ── Particle color from dominant emotions ──
+function particleColor(track) {
+  var r = 0, g = 0, b = 0, total = 0;
+  for (var k in ECOLORS) {
+    var val = track[k] || 0;
+    if (val > 0.2) {
+      var c = ECOLORS[k];
+      r += c[0] * val; g += c[1] * val; b += c[2] * val;
+      total += val;
+    }
+  }
+  if (total > 0) { r /= total; g /= total; b /= total; }
+  else { r = 120; g = 120; b = 130; }
+  return [Math.round(r), Math.round(g), Math.round(b)];
+}
+
+// ── Init particles ──
+function initParticles() {
+  particles = [];
+  for (var i = 0; i < allTracks.length; i++) {
+    var pr = projections[i];
+    var hx = cx + pr.nx * spread;
+    var hy = cy - pr.ny * spread;
+    particles.push({
+      x: hx + (Math.random() - 0.5) * 4,
+      y: hy + (Math.random() - 0.5) * 4,
+      homeX: hx, homeY: hy,
+      vx: 0, vy: 0,
+      track: allTracks[i],
+      color: particleColor(allTracks[i]),
+      idx: i
+    });
+  }
+}
+
+// ── Seed management ──
+function seedColor(sx, sy) {
+  // Map screen position to color — warm/bright at top-right, cool/dark at bottom-left
+  var ex = clamp((sx - cx) / spread, -1.2, 1.2);
+  var ey = clamp(-(sy - cy) / spread, -1.2, 1.2);
+  var r = 130 + ex * 60 + ey * 30;
+  var g = 120 + ey * 25 + ex * 15;
+  var b = 150 - ex * 50 - ey * 20;
+  return [Math.round(clamp(r, 70, 230)), Math.round(clamp(g, 70, 190)), Math.round(clamp(b, 80, 220))];
+}
+
+function addSeed(x, y) {
+  if (seeds.length >= 8) return -1;
+  var s = {
+    x: x, y: y,
+    color: seedColor(x, y),
+    age: 0,
+    expandAnim: 8, // frames remaining for expand animation
+    trackCount: 0,
+    dominantEmotion: ''
+  };
+  seeds.push(s);
+  var idx = seeds.length - 1;
+  selectedSeedIdx = idx;
+  voronoiDirty = true;
+  document.getElementById('hint').style.opacity = '0';
+  return idx;
+}
+
+function moveSeed(idx, x, y) {
+  if (idx < 0 || idx >= seeds.length) return;
+  seeds[idx].x = x;
+  seeds[idx].y = y;
+  seeds[idx].color = seedColor(x, y);
+  voronoiDirty = true;
+}
+
+function removeSeed(idx) {
+  if (idx < 0 || idx >= seeds.length) return;
+  seeds.splice(idx, 1);
+  if (selectedSeedIdx === idx) {
+    selectedSeedIdx = seeds.length > 0 ? Math.min(idx, seeds.length - 1) : -1;
+  } else if (selectedSeedIdx > idx) {
+    selectedSeedIdx--;
+  }
+  voronoiDirty = true;
+  if (seeds.length === 0) {
+    document.getElementById('hint').style.opacity = '1';
+    cellPlaylist = [];
+  }
+}
+
+// ── Find nearest seed to a point ──
+function nearestSeed(px, py) {
+  var bestDist = Infinity, bestIdx = -1;
+  for (var i = 0; i < seeds.length; i++) {
+    var dx = px - seeds[i].x, dy = py - seeds[i].y;
+    var d = dx * dx + dy * dy;
+    if (d < bestDist) { bestDist = d; bestIdx = i; }
+  }
+  return { idx: bestIdx, dist: Math.sqrt(bestDist) };
+}
+
+// ── Assign tracks to cells and compute cell colors ──
+function computeCells() {
+  if (seeds.length === 0) {
+    trackCells = [];
+    cellColors = [];
+    cellPlaylist = [];
+    return;
+  }
+
+  trackCells = new Array(particles.length);
+  // Per-cell accumulators for color blending
+  var cellR = new Float32Array(seeds.length);
+  var cellG = new Float32Array(seeds.length);
+  var cellB = new Float32Array(seeds.length);
+  var cellWeight = new Float32Array(seeds.length);
+  var cellCount = new Int32Array(seeds.length);
+  // Per-cell emotion accumulators for dominant emotion
+  var cellEmotions = [];
+  for (var s = 0; s < seeds.length; s++) {
+    cellEmotions.push({});
+    for (var e = 0; e < EMOTION_NAMES.length; e++) {
+      cellEmotions[s][EMOTION_NAMES[e]] = 0;
+    }
+  }
+
+  for (var i = 0; i < particles.length; i++) {
+    var p = particles[i];
+    // Find nearest seed
+    var bestDist = Infinity, bestSeed = 0;
+    for (var s = 0; s < seeds.length; s++) {
+      var dx = p.homeX - seeds[s].x, dy = p.homeY - seeds[s].y;
+      var d = dx * dx + dy * dy;
+      if (d < bestDist) { bestDist = d; bestSeed = s; }
+    }
+    trackCells[i] = bestSeed;
+    cellCount[bestSeed]++;
+
+    // Accumulate color using emotion-weighted blending
+    var t = p.track;
+    for (var k in ECOLORS) {
+      var val = t[k] || 0;
+      if (val > 0.1) {
+        var ec = ECOLORS[k];
+        cellR[bestSeed] += ec[0] * val;
+        cellG[bestSeed] += ec[1] * val;
+        cellB[bestSeed] += ec[2] * val;
+        cellWeight[bestSeed] += val;
+        cellEmotions[bestSeed][k] += val;
+      }
+    }
+  }
+
+  cellColors = [];
+  for (var s = 0; s < seeds.length; s++) {
+    seeds[s].trackCount = cellCount[s];
+    if (cellWeight[s] > 0) {
+      cellColors.push([
+        Math.round(cellR[s] / cellWeight[s]),
+        Math.round(cellG[s] / cellWeight[s]),
+        Math.round(cellB[s] / cellWeight[s])
+      ]);
+    } else {
+      cellColors.push([100, 100, 110]);
+    }
+
+    // Find dominant emotion for this cell
+    var bestEmo = '', bestVal = 0;
+    var emo = cellEmotions[s];
+    for (var k in emo) {
+      if (emo[k] > bestVal) { bestVal = emo[k]; bestEmo = k; }
+    }
+    seeds[s].dominantEmotion = bestEmo;
+  }
+
+  // Build playlist for selected cell
+  buildCellPlaylist();
+}
+
+function buildCellPlaylist() {
+  if (selectedSeedIdx < 0 || selectedSeedIdx >= seeds.length) {
+    cellPlaylist = [];
+    return;
+  }
+  var seed = seeds[selectedSeedIdx];
+  var tracks = [];
+  for (var i = 0; i < particles.length; i++) {
+    if (trackCells[i] === selectedSeedIdx) {
+      var dx = particles[i].homeX - seed.x;
+      var dy = particles[i].homeY - seed.y;
+      tracks.push({ idx: i, dist: dx * dx + dy * dy });
+    }
+  }
+  tracks.sort(function(a, b) { return a.dist - b.dist; });
+  cellPlaylist = tracks.map(function(t) { return t.idx; });
+  cellPlaylistPos = 0;
+}
+
+// ── Voronoi rendering (offscreen) ──
+function renderVoronoi() {
+  if (seeds.length === 0) return;
+
+  var imgData = vorCtx.createImageData(vorW, vorH);
+  var data = imgData.data;
+  var isSelected = selectedSeedIdx >= 0;
+
+  for (var vy = 0; vy < vorH; vy++) {
+    var sy = vy * VORONOI_SCALE; // screen y
+    for (var vx = 0; vx < vorW; vx++) {
+      var sx = vx * VORONOI_SCALE; // screen x
+      // Find nearest seed
+      var bestDist = Infinity, bestSeed = 0;
+      for (var s = 0; s < seeds.length; s++) {
+        var dx = sx - seeds[s].x, dy = sy - seeds[s].y;
+        var d = dx * dx + dy * dy;
+        if (d < bestDist) { bestDist = d; bestSeed = s; }
+      }
+      var cc = cellColors[bestSeed];
+      var alpha = (isSelected && bestSeed === selectedSeedIdx) ? 45 : 25;
+      var off = (vy * vorW + vx) * 4;
+      data[off]     = cc[0];
+      data[off + 1] = cc[1];
+      data[off + 2] = cc[2];
+      data[off + 3] = alpha;
+    }
+  }
+
+  vorCtx.putImageData(imgData, 0, 0);
+  voronoiDirty = false;
+}
+
+// ── Draw Voronoi boundaries analytically ──
+function drawVoronoiBoundaries() {
+  if (seeds.length < 2) return;
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = 1;
+
+  for (var i = 0; i < seeds.length; i++) {
+    for (var j = i + 1; j < seeds.length; j++) {
+      drawBisectorSegment(seeds[i], seeds[j], i, j);
+    }
+  }
+}
+
+function drawBisectorSegment(s1, s2, i1, i2) {
+  // Perpendicular bisector of s1-s2
+  var mx = (s1.x + s2.x) / 2;
+  var my = (s1.y + s2.y) / 2;
+  var dx = s2.x - s1.x;
+  var dy = s2.y - s1.y;
+  var len = Math.sqrt(dx * dx + dy * dy);
+  if (len < 1) return;
+  // Perpendicular direction (normalized)
+  var px = -dy / len;
+  var py = dx / len;
+
+  // Walk along the bisector, step = 2px
+  var maxExtent = Math.sqrt(cw * cw + ch * ch);
+  var step = 2;
+  var drawing = false;
+
+  ctx.beginPath();
+  for (var t = -maxExtent; t <= maxExtent; t += step) {
+    var bx = mx + px * t;
+    var by = my + py * t;
+
+    // Clip to canvas
+    if (bx < -10 || bx > cw + 10 || by < -10 || by > ch + 10) {
+      if (drawing) { ctx.stroke(); ctx.beginPath(); drawing = false; }
+      continue;
+    }
+
+    // Check that both s1 and s2 are the two nearest seeds at this point
+    var d1 = (bx - s1.x) * (bx - s1.x) + (by - s1.y) * (by - s1.y);
+    var d2 = (bx - s2.x) * (bx - s2.x) + (by - s2.y) * (by - s2.y);
+
+    // Both must be among the two nearest
+    var bothNearest = true;
+    for (var k = 0; k < seeds.length; k++) {
+      if (k === i1 || k === i2) continue;
+      var dk = (bx - seeds[k].x) * (bx - seeds[k].x) + (by - seeds[k].y) * (by - seeds[k].y);
+      if (dk < d1 - 1 && dk < d2 - 1) { bothNearest = false; break; }
+    }
+
+    if (bothNearest) {
+      if (!drawing) { ctx.moveTo(bx, by); drawing = true; }
+      else { ctx.lineTo(bx, by); }
+    } else {
+      if (drawing) { ctx.stroke(); ctx.beginPath(); drawing = false; }
+    }
+  }
+  if (drawing) ctx.stroke();
+}
+
+// ── Physics ──
+var time = 0;
+var SPRING = 0.006;
+var DAMP = 0.92;
+
+function updatePhysics() {
+  time++;
+
+  for (var i = 0; i < particles.length; i++) {
+    var p = particles[i];
+    var fx = 0, fy = 0;
+
+    // Spring back to home
+    fx += (p.homeX - p.x) * SPRING;
+    fy += (p.homeY - p.y) * SPRING;
+
+    // Gentle idle drift
+    fx += Math.sin(time * 0.006 + p.homeX * 0.004) * 0.02;
+    fy += Math.cos(time * 0.008 + p.homeY * 0.004) * 0.02;
+
+    // Integrate
+    p.vx = (p.vx + fx) * DAMP;
+    p.vy = (p.vy + fy) * DAMP;
+    p.x += p.vx;
+    p.y += p.vy;
+  }
+
+  // Age seeds, handle expand animation
+  for (var i = 0; i < seeds.length; i++) {
+    seeds[i].age++;
+    if (seeds[i].expandAnim > 0) seeds[i].expandAnim--;
+  }
+}
+
+// ── Background clouds ──
+function drawBackground() {
+  // Subtle colored clouds at four corners
+  function wellColor(ex, ey) {
+    var r = 130 + ex * 60 + ey * 30;
+    var g = 120 + ey * 25 + ex * 15;
+    var b = 150 - ex * 50 - ey * 20;
+    return [Math.round(clamp(r, 70, 230)), Math.round(clamp(g, 70, 190)), Math.round(clamp(b, 80, 220))];
+  }
+
+  var corners = [
+    { x: cw * 0.12, y: ch * 0.88, a: 0.04 },
+    { x: cw * 0.88, y: ch * 0.88, a: 0.035 },
+    { x: cw * 0.12, y: ch * 0.12, a: 0.035 },
+    { x: cw * 0.88, y: ch * 0.12, a: 0.04 }
+  ];
+  var ccolors = [
+    wellColor(-0.9, -0.9), wellColor(0.9, -0.9),
+    wellColor(-0.9, 0.9), wellColor(0.9, 0.9)
+  ];
+  var radius = Math.min(cw, ch) * 0.55;
+  for (var i = 0; i < 4; i++) {
+    var co = corners[i], cc = ccolors[i];
+    var grad = ctx.createRadialGradient(co.x, co.y, 0, co.x, co.y, radius);
+    grad.addColorStop(0, 'rgba(' + cc[0] + ',' + cc[1] + ',' + cc[2] + ',' + co.a + ')');
+    grad.addColorStop(0.5, 'rgba(' + cc[0] + ',' + cc[1] + ',' + cc[2] + ',' + (co.a * 0.3) + ')');
+    grad.addColorStop(1, 'rgba(' + cc[0] + ',' + cc[1] + ',' + cc[2] + ',0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, cw, ch);
+  }
+}
+
+// ── Rendering ──
+function render() {
+  ctx.clearRect(0, 0, cw, ch);
+
+  // Background clouds
+  drawBackground();
+
+  // Voronoi cells
+  if (seeds.length > 0) {
+    if (voronoiDirty) {
+      computeCells();
+      renderVoronoi();
+    }
+
+    // Upscale voronoi to main canvas
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(vorCanvas, 0, 0, vorW, vorH, 0, 0, cw, ch);
+    ctx.restore();
+
+    // Draw boundaries
+    drawVoronoiBoundaries();
+  }
+
+  // Particles
+  drawParticles();
+
+  // Seeds
+  drawSeeds();
+}
+
+function drawParticles() {
+  var playPulse = Math.sin(time * 0.08) * 0.3 + 0.7;
+  var hasCells = seeds.length > 0;
+
+  for (var i = 0; i < particles.length; i++) {
+    var p = particles[i];
+    var c = p.color;
+    var isPlaying = i === playingTrackIdx;
+    var inSelectedCell = hasCells && trackCells[i] === selectedSeedIdx;
+
+    if (isPlaying) {
+      // Playing track: bright pulsing corona
+      var pr = 6 + playPulse * 3;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, pr + 6, 0, TAU);
+      ctx.fillStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.08)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, pr, 0, TAU);
+      ctx.fillStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.9)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 2, 0, TAU);
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+    } else if (inSelectedCell) {
+      // Brighter particle in selected cell
+      ctx.fillStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.6)';
+      ctx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
+    } else {
+      // Dim particle
+      ctx.fillStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.25)';
+      ctx.fillRect(p.x - 1.25, p.y - 1.25, 2.5, 2.5);
+    }
+  }
+}
+
+function drawSeeds() {
+  var selectedPulse = Math.sin(time * 0.06) * 0.2 + 0.8;
+
+  for (var i = 0; i < seeds.length; i++) {
+    var s = seeds[i];
+    var c = s.color;
+    var isSelected = i === selectedSeedIdx;
+
+    // Expand animation
+    var animProgress = 1;
+    if (s.expandAnim > 0) {
+      animProgress = 1 - s.expandAnim / 8;
+      animProgress = animProgress * animProgress; // ease in
+    }
+
+    var baseR = 6 * animProgress;
+    var glowR = (16 + (isSelected ? selectedPulse * 6 : 0)) * animProgress;
+
+    // Outer glow ring
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, glowR, 0, TAU);
+    var glowAlpha = isSelected ? 0.15 * selectedPulse : 0.08;
+    ctx.strokeStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + glowAlpha + ')';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Subtle glow fill
+    if (isSelected) {
+      var grad = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, 60 * animProgress);
+      grad.addColorStop(0, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (0.06 * selectedPulse) + ')');
+      grad.addColorStop(1, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 60 * animProgress, 0, TAU);
+      ctx.fill();
+    }
+
+    // Center dot
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, baseR, 0, TAU);
+    var dotAlpha = isSelected ? 0.9 * selectedPulse : 0.7;
+    ctx.fillStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + dotAlpha + ')';
+    ctx.fill();
+
+    // White core
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 2 * animProgress, 0, TAU);
+    ctx.fillStyle = 'rgba(255,255,255,' + (dotAlpha * 0.7) + ')';
+    ctx.fill();
+
+    // Track count label
+    if (s.trackCount > 0 && animProgress > 0.5) {
+      ctx.font = '10px system-ui';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      var labelAlpha = isSelected ? 0.6 : 0.3;
+      ctx.fillStyle = 'rgba(232,230,227,' + labelAlpha + ')';
+      ctx.fillText(s.trackCount + ' tracks', s.x, s.y + baseR + 8);
+
+      // Dominant emotion for selected cell
+      if (isSelected && s.dominantEmotion) {
+        ctx.font = '9px system-ui';
+        ctx.fillStyle = 'rgba(232,230,227,0.35)';
+        ctx.fillText(s.dominantEmotion, s.x, s.y + baseR + 22);
+      }
+    }
+  }
+}
+
+// ── Animation loop ──
+function animate() {
+  updatePhysics();
+  render();
+  requestAnimationFrame(animate);
+}
+
+// ── Hit testing ──
+function hitParticle(mx, my) {
+  var bestDist = Infinity, bestIdx = -1;
+  var threshold = 20 * 20; // 20px
+  for (var i = 0; i < particles.length; i++) {
+    var p = particles[i];
+    var dx = mx - p.x, dy = my - p.y;
+    var d = dx * dx + dy * dy;
+    if (d < threshold && d < bestDist) {
+      bestDist = d;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+// ── Touch handling ──
+var touchInfo = {}; // identifier → { startX, startY, startTime, moved, seedIdx, isParticle }
+var lastTapTime = {}; // identifier → time (for double tap detection)
+var lastTapPos = {};  // identifier → { x, y }
+
+canvas.addEventListener('touchstart', function(e) {
+  e.preventDefault();
+  var rect = canvas.getBoundingClientRect();
+  for (var i = 0; i < e.changedTouches.length; i++) {
+    var t = e.changedTouches[i];
+    var x = t.clientX - rect.left;
+    var y = t.clientY - rect.top;
+
+    // Check if touching near a seed
+    var ns = nearestSeed(x, y);
+    var touchingSeed = ns.dist < 30 && ns.idx >= 0;
+
+    // Check if touching a particle
+    var hitP = hitParticle(x, y);
+
+    touchInfo[t.identifier] = {
+      startX: x, startY: y, startTime: Date.now(),
+      moved: false,
+      seedIdx: touchingSeed ? ns.idx : -1,
+      isParticle: !touchingSeed && hitP >= 0,
+      particleIdx: hitP
+    };
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', function(e) {
+  e.preventDefault();
+  var rect = canvas.getBoundingClientRect();
+  for (var i = 0; i < e.changedTouches.length; i++) {
+    var t = e.changedTouches[i];
+    var x = t.clientX - rect.left;
+    var y = t.clientY - rect.top;
+    var info = touchInfo[t.identifier];
+    if (!info) continue;
+    var dx = x - info.startX, dy = y - info.startY;
+    if (dx * dx + dy * dy > 100) info.moved = true;
+
+    // Drag seed
+    if (info.seedIdx >= 0 && info.moved) {
+      moveSeed(info.seedIdx, x, y);
+    }
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchend', function(e) {
+  e.preventDefault();
+  var now = Date.now();
+  for (var i = 0; i < e.changedTouches.length; i++) {
+    var t = e.changedTouches[i];
+    var info = touchInfo[t.identifier];
+    if (!info) continue;
+
+    if (!info.moved && now - info.startTime < 300) {
+      // Tap
+      if (info.seedIdx >= 0) {
+        // Check for double-tap on seed
+        var lastTime = lastTapTime[info.seedIdx] || 0;
+        if (now - lastTime < 400) {
+          // Double tap → remove
+          removeSeed(info.seedIdx);
+          lastTapTime[info.seedIdx] = 0;
+        } else {
+          // Single tap → select
+          selectedSeedIdx = info.seedIdx;
+          voronoiDirty = true;
+          lastTapTime[info.seedIdx] = now;
+        }
+      } else if (info.isParticle && info.particleIdx >= 0) {
+        // Tap on particle → play
+        playTrackByIdx(info.particleIdx);
+      } else {
+        // Tap empty space → place new seed
+        addSeed(info.startX, info.startY);
+      }
+    } else if (info.seedIdx >= 0 && info.moved) {
+      // Finished dragging → recompute
+      voronoiDirty = true;
+    }
+
+    delete touchInfo[t.identifier];
+  }
+}, { passive: false });
+
+// ── Mouse handling ──
+var mouseDown = false;
+var mouseStartTime = 0;
+var mouseMoved = false;
+var mouseStartX = 0, mouseStartY = 0;
+var mouseSeedIdx = -1;
+var mouseIsParticle = false;
+var mouseParticleIdx = -1;
+var lastClickTime = 0;
+var lastClickSeedIdx = -1;
+
+canvas.addEventListener('mousedown', function(e) {
+  var rect = canvas.getBoundingClientRect();
+  var x = e.clientX - rect.left;
+  var y = e.clientY - rect.top;
+  mouseDown = true;
+  mouseStartTime = Date.now();
+  mouseStartX = x;
+  mouseStartY = y;
+  mouseMoved = false;
+
+  // Check seed proximity
+  var ns = nearestSeed(x, y);
+  mouseSeedIdx = (ns.dist < 30 && ns.idx >= 0) ? ns.idx : -1;
+
+  // Check particle hit
+  var hitP = hitParticle(x, y);
+  mouseIsParticle = (mouseSeedIdx < 0 && hitP >= 0);
+  mouseParticleIdx = hitP;
+});
+
+canvas.addEventListener('mousemove', function(e) {
+  var rect = canvas.getBoundingClientRect();
+  var x = e.clientX - rect.left;
+  var y = e.clientY - rect.top;
+  if (mouseDown) {
+    var dx = x - mouseStartX, dy = y - mouseStartY;
+    if (dx * dx + dy * dy > 100) mouseMoved = true;
+    if (mouseSeedIdx >= 0 && mouseMoved) {
+      moveSeed(mouseSeedIdx, x, y);
+    }
+  }
+  // Cursor
+  var ns = nearestSeed(x, y);
+  var overSeed = ns.dist < 30 && ns.idx >= 0;
+  var overParticle = hitParticle(x, y) >= 0;
+  canvas.style.cursor = mouseDown ? (mouseSeedIdx >= 0 ? 'grabbing' : 'default')
+    : (overSeed ? 'grab' : (overParticle ? 'pointer' : 'crosshair'));
+});
+
+canvas.addEventListener('mouseup', function(e) {
+  var now = Date.now();
+  if (!mouseMoved && now - mouseStartTime < 300) {
+    if (mouseSeedIdx >= 0) {
+      // Check double-click on seed
+      if (now - lastClickTime < 400 && lastClickSeedIdx === mouseSeedIdx) {
+        removeSeed(mouseSeedIdx);
+        lastClickTime = 0;
+        lastClickSeedIdx = -1;
+      } else {
+        selectedSeedIdx = mouseSeedIdx;
+        voronoiDirty = true;
+        lastClickTime = now;
+        lastClickSeedIdx = mouseSeedIdx;
+      }
+    } else if (mouseIsParticle && mouseParticleIdx >= 0) {
+      playTrackByIdx(mouseParticleIdx);
+    } else {
+      // Place new seed
+      addSeed(mouseStartX, mouseStartY);
+      lastClickTime = 0;
+      lastClickSeedIdx = -1;
+    }
+  } else if (mouseSeedIdx >= 0 && mouseMoved) {
+    voronoiDirty = true;
+  }
+  mouseDown = false;
+  mouseSeedIdx = -1;
+});
+
+canvas.addEventListener('dblclick', function(e) {
+  // Prevent default to avoid text selection issues
+  e.preventDefault();
+});
+
+// ── Audio ──
+var audio = new Audio();
+audio.addEventListener('ended', function() { playNextInCell(); });
+var seeking = false;
+var seekBar = document.getElementById('seek-bar');
+seekBar.addEventListener('mousedown', function() { seeking = true; });
+seekBar.addEventListener('touchstart', function() { seeking = true; });
+seekBar.addEventListener('change', function() {
+  if (audio.duration) audio.currentTime = (seekBar.value / 100) * audio.duration;
+  seeking = false;
+});
+audio.addEventListener('timeupdate', function() {
+  var el = document.getElementById('player-time');
+  if (!audio.duration) { el.textContent = ''; return; }
+  if (!seeking) seekBar.value = (audio.currentTime / audio.duration) * 100;
+  el.textContent = fmtTime(audio.currentTime) + ' / ' + fmtTime(audio.duration);
+});
+audio.addEventListener('play', updatePlayIcon);
+audio.addEventListener('pause', updatePlayIcon);
+
+function fmtTime(s) { return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); }
+function updatePlayIcon() {
+  document.getElementById('play-icon').innerHTML = audio.paused
+    ? '<path d="M8 5v14l11-7z"/>'
+    : '<path d="M6 19h4V5H6zm8-14v14h4V5z"/>';
+}
+
+function playTrackByIdx(pIdx) {
+  var t = particles[pIdx].track;
+  playingTrackIdx = pIdx;
+  audio.src = '/music/' + encodeURI(t.file.replace(/.*\/music\//, ''));
+  audio.play();
+  document.getElementById('player-info').innerHTML =
+    '<div class="player-track-title">' + esc(t.title) + '</div>' +
+    '<div class="player-track-meta">' + esc(t.artist) + ' \u00b7 ' + esc(t.album) + '</div>';
+
+  // Manage history
+  playedHistory = playedHistory.slice(0, historyIdx + 1);
+  playedHistory.push(pIdx);
+  historyIdx = playedHistory.length - 1;
+
+  // Update playlist position if this track is in current cell playlist
+  var posInPlaylist = cellPlaylist.indexOf(pIdx);
+  if (posInPlaylist >= 0) cellPlaylistPos = posInPlaylist;
+}
+
+function playNextInCell() {
+  // If we have a cell playlist, play next in it
+  if (cellPlaylist.length > 0) {
+    cellPlaylistPos++;
+    if (cellPlaylistPos >= cellPlaylist.length) cellPlaylistPos = 0;
+    playTrackByIdx(cellPlaylist[cellPlaylistPos]);
+    return;
+  }
+  // Fallback: history forward
+  if (historyIdx < playedHistory.length - 1) {
+    historyIdx++;
+    playTrackByIdx(playedHistory[historyIdx]);
+  }
+}
+
+function playPrev() {
+  if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+  if (cellPlaylist.length > 0 && cellPlaylistPos > 0) {
+    cellPlaylistPos--;
+    playTrackByIdx(cellPlaylist[cellPlaylistPos]);
+    return;
+  }
+  if (historyIdx > 0) {
+    historyIdx--;
+    playTrackByIdx(playedHistory[historyIdx]);
+  }
+}
+
+function playNext() {
+  if (cellPlaylist.length > 0) {
+    cellPlaylistPos++;
+    if (cellPlaylistPos >= cellPlaylist.length) cellPlaylistPos = 0;
+    playTrackByIdx(cellPlaylist[cellPlaylistPos]);
+    return;
+  }
+  if (historyIdx < playedHistory.length - 1) {
+    historyIdx++;
+    playTrackByIdx(playedHistory[historyIdx]);
+  }
+}
+
+document.getElementById('play-btn').addEventListener('click', function() {
+  if (!audio.src && cellPlaylist.length > 0) { playTrackByIdx(cellPlaylist[0]); return; }
+  if (!audio.src && particles.length) { playTrackByIdx(0); return; }
+  if (!audio.src) return;
+  audio.paused ? audio.play() : audio.pause();
+});
+document.getElementById('prev-btn').addEventListener('click', playPrev);
+document.getElementById('next-btn').addEventListener('click', playNext);
+
+function esc(s) { var d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+
+// ── Init ──
+async function init() {
+  try {
+    var res = await fetch('/api/tracks');
+    var data = await res.json();
+    allTracks = Array.isArray(data) ? data : (data.tracks || []);
+
+    document.getElementById('status').textContent = allTracks.length + ' tracks';
+
+    projections = precomputeProjections();
+    resizeCanvas();
+    initParticles();
+    animate();
+  } catch (e) {
+    document.getElementById('status').textContent = 'Failed to load';
+    console.error(e);
+  }
+}
+
+window.addEventListener('resize', function() { resizeCanvas(); });
+
+init();
+</script>
+</body>
+</html>

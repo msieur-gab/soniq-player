@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Soniq Lab — Sonic Echo</title>
+<style>
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #0a0a0e; color: #e8e6e3;
+    height: 100vh; width: 100vw; overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    touch-action: none;
+    user-select: none; -webkit-user-select: none;
+  }
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: 9999;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    background-repeat: repeat; background-size: 256px 256px; opacity: 0.4;
+  }
+
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .back {
+    position: fixed; top: 16px; right: 20px; z-index: 10;
+    color: #3a3a3a; text-decoration: none; font-size: 11px;
+    transition: color 0.2s;
+  }
+  .back:hover { color: #e8e6e3; }
+
+  .clear {
+    position: fixed; top: 16px; right: 72px; z-index: 10;
+    background: none; border: none;
+    color: #2a2a2e; font-size: 10px; cursor: pointer;
+    letter-spacing: 0.05em;
+    transition: color 0.3s;
+  }
+  .clear:hover { color: #5a5a58; }
+
+  .player {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 100;
+    height: 52px; background: rgba(10, 10, 14, 0.88);
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    border-top: 1px solid #151518;
+    display: flex; align-items: center;
+    padding: 0 20px; gap: 14px;
+    transform: translateY(100%);
+    transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .player.show { transform: translateY(0); }
+  .player-progress {
+    position: absolute; top: -1px; left: 0;
+    height: 2px; background: #c4704b;
+    transition: width 0.25s linear;
+  }
+  .player-btn {
+    width: 32px; height: 32px;
+    background: none; border: 1px solid #2a2a2e; border-radius: 50%;
+    color: #e8e6e3; font-size: 13px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: border-color 0.2s;
+    flex-shrink: 0;
+  }
+  .player-btn:hover { border-color: #c4704b; }
+  .player-info { flex: 1; min-width: 0; }
+  .player-title {
+    font-size: 12px; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  .player-artist {
+    font-size: 10px; color: #5a5a58;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .player-time {
+    font-size: 9px; color: #3a3a3a;
+    font-variant-numeric: tabular-nums; flex-shrink: 0;
+  }
+
+  .intro {
+    position: fixed; inset: 0; z-index: 200;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    pointer-events: none;
+    opacity: 1; transition: opacity 1.8s ease;
+  }
+  .intro.gone { opacity: 0; }
+  .intro-title {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-weight: 400; font-size: 22px;
+    color: #c4704b; opacity: 0.5; margin-bottom: 10px;
+  }
+  .intro-sub { font-size: 12px; color: #4a4a4a; }
+  .intro-hint { font-size: 10px; color: #2a2a2e; margin-top: 6px; }
+
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+<a href="/" class="back">← back</a>
+<button class="clear" id="clearBtn">clear</button>
+
+<div class="player" id="player">
+  <div class="player-progress" id="prog"></div>
+  <button class="player-btn" id="ppBtn">▶</button>
+  <div class="player-info">
+    <div class="player-title" id="pTitle">—</div>
+    <div class="player-artist" id="pArtist">—</div>
+  </div>
+  <div class="player-time" id="pTime">0:00</div>
+</div>
+
+<div class="intro" id="intro">
+  <div class="intro-title">Sonic Echo</div>
+  <div class="intro-sub" id="introSub">loading…</div>
+  <div class="intro-hint">gesture shapes the search · tap a mote to listen</div>
+</div>
+
+<script>
+(function () {
+'use strict';
+
+/* ── constants ────────────────────────────────────────── */
+var EMIT_MS    = 1200;
+var EMIT_N     = 3;
+var MAX_P      = 60;
+var P_FADE_S   = 80;
+var P_FADE_DUR = 12;
+var HIST_MS    = 3000;
+var TAP_R      = 28;
+var BOB_K      = 0.002;
+var STROKE_FADE = 18;
+
+/* ── elements ─────────────────────────────────────────── */
+var cv = document.getElementById('c');
+var cx = cv.getContext('2d');
+var $player  = document.getElementById('player');
+var $prog    = document.getElementById('prog');
+var $ppBtn   = document.getElementById('ppBtn');
+var $pTitle  = document.getElementById('pTitle');
+var $pArtist = document.getElementById('pArtist');
+var $pTime   = document.getElementById('pTime');
+var $intro   = document.getElementById('intro');
+var $introSub = document.getElementById('introSub');
+
+/* ── state ────────────────────────────────────────────── */
+var W, H;
+var allTracks = [];
+var strokes   = [];
+var particles = [];
+var ambientD  = [];
+var surfaced  = {};
+var audio     = new Audio();
+var curTrack  = null;
+var playing   = false;
+var recent    = [];
+var history   = [];
+var active    = null;          // active stroke
+var emitTmr   = null;
+var introUp   = true;
+var ptrId     = null;          // active pointer id
+var hoverX    = -1, hoverY = -1;
+var smokeLabels = [];
+
+/* ── helpers ──────────────────────────────────────────── */
+function lerp(a, b, t) { return a + (b - a) * t; }
+function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+function c01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+function dst(ax, ay, bx, by) { var dx = ax - bx, dy = ay - by; return Math.sqrt(dx * dx + dy * dy); }
+function fmt(s) {
+  if (!s || !isFinite(s)) return '0:00';
+  return Math.floor(s / 60) + ':' + (Math.floor(s % 60) < 10 ? '0' : '') + Math.floor(s % 60);
+}
+
+/* ── canvas setup ─────────────────────────────────────── */
+function resize() {
+  var dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ── ambient ──────────────────────────────────────────── */
+(function initAmbient() {
+  for (var i = 0; i < 35; i++) {
+    ambientD.push({
+      x: Math.random() * W, y: Math.random() * H,
+      vx: (Math.random() - 0.5) * 0.12, vy: (Math.random() - 0.5) * 0.08,
+      r: 0.8 + Math.random() * 1.2, ph: Math.random() * Math.PI * 2
+    });
+  }
+})();
+
+/* ── data ─────────────────────────────────────────────── */
+fetch('/api/tracks').then(function (r) { return r.json(); })
+.then(function (d) {
+  allTracks = d;
+  $introSub.textContent = d.length + ' tracks · touch to express';
+  setTimeout(function () { if (introUp) { $intro.classList.add('gone'); introUp = false; } }, 5000);
+})
+.catch(function () { $introSub.textContent = 'could not load tracks'; });
+
+/* ── pointer events ───────────────────────────────────── */
+cv.addEventListener('pointerdown', function (e) {
+  e.preventDefault();
+  if (introUp) { $intro.classList.add('gone'); introUp = false; }
+
+  var hit = particleAt(e.clientX, e.clientY);
+  if (hit) { playTrack(hit.track); return; }
+
+  ptrId = e.pointerId;
+  startStroke({ x: e.clientX, y: e.clientY, t: performance.now() });
+});
+
+cv.addEventListener('pointermove', function (e) {
+  if (ptrId === e.pointerId) {
+    e.preventDefault();
+    extendStroke({ x: e.clientX, y: e.clientY, t: performance.now() });
+  } else if (ptrId == null) {
+    hoverX = e.clientX; hoverY = e.clientY;
+  }
+});
+
+cv.addEventListener('pointerup', function (e) {
+  if (ptrId !== e.pointerId) return;
+  ptrId = null; endStroke();
+});
+cv.addEventListener('pointercancel', function (e) {
+  if (ptrId !== e.pointerId) return;
+  ptrId = null; endStroke();
+});
+
+/* ── stroke lifecycle ─────────────────────────────────── */
+function startStroke(p) {
+  history = [p];
+  active = {
+    pts: [{ x: p.x, y: p.y, w: 3 }],
+    col: { h: 220, s: 30, l: 42 },
+    birth: performance.now()
+  };
+  strokes.push(active);
+
+  if (emitTmr) clearInterval(emitTmr);
+  emitTmr = setInterval(function () {
+    if (history.length >= 4) emitParticles();
+  }, EMIT_MS);
+}
+
+function extendStroke(p) {
+  if (!active) return;
+  history.push(p);
+  var cutoff = performance.now() - HIST_MS;
+  while (history.length > 3 && history[0].t < cutoff) history.shift();
+
+  var prev = active.pts[active.pts.length - 1];
+  var dx = p.x - prev.x, dy = p.y - prev.y;
+  var dt = Math.max(1, p.t - (history.length > 1 ? history[history.length - 2].t : p.t));
+  var v = Math.sqrt(dx * dx + dy * dy) / dt;
+  var w = clamp(5 - v * 2.5, 0.8, 6);
+
+  active.pts.push({ x: p.x, y: p.y, w: w });
+  var f = analyze(history);
+  active.col = featureColor(f);
+}
+
+function endStroke() {
+  if (emitTmr) { clearInterval(emitTmr); emitTmr = null; }
+  if (active && history.length >= 4) emitParticles();
+  active = null; history = [];
+}
+
+/* ── gesture analysis ─────────────────────────────────── */
+function analyze(h) {
+  var n = h.length;
+  if (n < 3) return { vel: 0, acc: 0, cur: 0, dwell: 0, ent: 0, rhy: 0, spr: 0 };
+
+  var vels = [], dirs = new Array(8).fill(0), angs = [];
+
+  for (var i = 1; i < n; i++) {
+    var dx = h[i].x - h[i-1].x, dy = h[i].y - h[i-1].y;
+    var dt = Math.max(1, h[i].t - h[i-1].t);
+    vels.push(Math.sqrt(dx*dx + dy*dy) / dt);
+    var a = Math.atan2(dy, dx);
+    dirs[Math.floor(((a + Math.PI) / (2 * Math.PI)) * 8) % 8]++;
+    if (i >= 2) {
+      var px = h[i-1].x - h[i-2].x, py = h[i-1].y - h[i-2].y;
+      var da = Math.abs(Math.atan2(dy, dx) - Math.atan2(py, px));
+      if (da > Math.PI) da = 2 * Math.PI - da;
+      angs.push(da);
+    }
+  }
+
+  var avgV = vels.reduce(function(a,b){return a+b;},0) / vels.length;
+  var vel = Math.min(1, avgV / 1.8);
+
+  var vVar = vels.reduce(function(s,v){return s+(v-avgV)*(v-avgV);},0) / vels.length;
+  var acc = Math.min(1, Math.sqrt(vVar) / 1.2);
+
+  var avgC = angs.length > 0 ? angs.reduce(function(a,b){return a+b;},0) / angs.length : 0;
+  var cur = Math.min(1, avgC / (Math.PI * 0.5));
+
+  var still = vels.filter(function(v){return v < 0.12;}).length;
+  var dwell = still / vels.length;
+
+  var tot = dirs.reduce(function(a,b){return a+b;},0);
+  var ent = 0;
+  if (tot > 0) {
+    for (var j = 0; j < 8; j++) {
+      if (dirs[j] > 0) { var p = dirs[j]/tot; ent -= p * Math.log2(p); }
+    }
+    ent /= 3;
+  }
+
+  var peaks = [];
+  for (var k = 1; k < vels.length - 1; k++) {
+    if (vels[k] > vels[k-1] && vels[k] > vels[k+1] && vels[k] > 0.25) peaks.push(k);
+  }
+  var rhy = 0;
+  if (peaks.length >= 3) {
+    var iv = [];
+    for (var m = 1; m < peaks.length; m++) iv.push(peaks[m] - peaks[m-1]);
+    var mi = iv.reduce(function(a,b){return a+b;},0) / iv.length;
+    var ivV = iv.reduce(function(s,v){return s+(v-mi)*(v-mi);},0) / iv.length;
+    rhy = Math.max(0, 1 - Math.sqrt(ivV) / Math.max(1, mi));
+  }
+
+  var xs = h.map(function(p){return p.x;}), ys = h.map(function(p){return p.y;});
+  var bb = (Math.max.apply(null,xs)-Math.min.apply(null,xs)) * (Math.max.apply(null,ys)-Math.min.apply(null,ys));
+  var pLen = 0;
+  for (var q = 1; q < n; q++) pLen += dst(h[q].x, h[q].y, h[q-1].x, h[q-1].y);
+  var spr = pLen > 10 ? Math.min(1, bb / (pLen * pLen) * 4) : 0;
+
+  return { vel: vel, acc: acc, cur: cur, dwell: dwell, ent: ent, rhy: rhy, spr: spr };
+}
+
+/* ── emotion mapping ──────────────────────────────────── */
+function featureQuery(f) {
+  var chaos = f.ent * (1 - f.cur * 0.7);
+  var calm    = (1-f.vel)*0.35 + (1-chaos)*0.25 + f.dwell*0.25 + f.cur*0.15;
+  var intense = f.vel*0.35 + f.acc*0.3 + chaos*0.2 + (1-f.dwell)*0.15;
+  var trance  = f.cur*0.4 + f.rhy*0.25 + (1-chaos)*0.2 + (1-f.vel)*0.15;
+  var groove  = f.rhy*0.45 + f.vel*0.2 + (1-chaos)*0.2 + f.spr*0.15;
+  var depth   = f.dwell*0.4 + (1-f.vel)*0.3 + (1-f.spr)*0.2 + f.cur*0.1;
+  var joy     = f.spr*0.25 + f.cur*0.2 + f.rhy*0.2 + f.vel*0.15 + (1-chaos)*0.2;
+
+  return {
+    relaxed:       c01(calm),
+    contemplative: c01(depth),
+    energetic:     c01(intense),
+    aggressive:    c01(intense * chaos * 1.5),
+    hypnotic:      c01(trance),
+    danceable:     c01(groove),
+    happy:         c01(joy),
+    radiant:       c01(joy*0.5 + intense*0.2 + (1-depth)*0.3),
+    somber:        c01(depth*0.5 + calm*0.2 + (1-joy)*0.3),
+    party:         c01(groove*0.5 + intense*0.3 + f.spr*0.2),
+    arousal:       c01(intense)*8 + 1,
+    valence:       c01(joy)*8 + 1
+  };
+}
+
+function featureColor(f) {
+  var chaos = f.ent * (1 - f.cur * 0.7);
+  var energy = f.vel*0.5 + f.acc*0.3 + chaos*0.2;
+  var warmth = f.rhy*0.3 + f.spr*0.25 + (1-f.dwell)*0.25 + (1-chaos)*0.2;
+
+  var h = lerp(220, 30, energy);
+  var purp = Math.max(0, f.cur - 0.3) * Math.max(0, 0.6 - energy) * 3;
+  h = lerp(h, 270, Math.min(0.8, purp));
+  var deep = Math.max(0, f.dwell - 0.4) * 1.5;
+  h = lerp(h, 235, Math.min(0.5, deep));
+
+  return { h: ((h%360)+360)%360, s: 28 + warmth*42, l: 34 + warmth*21 };
+}
+
+/* ── track matching ───────────────────────────────────── */
+function score(track, q) {
+  var dims = ['relaxed','contemplative','energetic','aggressive','hypnotic','danceable','happy','radiant','somber','party'];
+  var s = 0, w = 0;
+  for (var i = 0; i < dims.length; i++) {
+    var d = dims[i], qv = q[d], tv = track[d];
+    if (qv == null || tv == null) continue;
+    var dw = 0.2 + qv * 0.8;
+    s += (1 - Math.abs(qv - tv)) * dw;
+    w += dw;
+  }
+  if (q.arousal != null && track.arousal != null) {
+    s += (1 - Math.abs((q.arousal-1)/8 - (track.arousal-1)/8)) * 0.4; w += 0.4;
+  }
+  if (q.valence != null && track.valence != null) {
+    s += (1 - Math.abs((q.valence-1)/8 - (track.valence-1)/8)) * 0.4; w += 0.4;
+  }
+  return w > 0 ? s / w : 0;
+}
+
+function findMatches(q, n) {
+  var arr = allTracks.map(function(t) {
+    var s2 = score(t, q);
+    if (surfaced[t.file]) s2 *= 0.12;
+    s2 += Math.random() * 0.025;
+    return { track: t, score: s2 };
+  });
+  arr.sort(function(a,b) { return b.score - a.score; });
+  return arr.slice(0, n);
+}
+
+/* ── particle emission ────────────────────────────────── */
+function emitParticles() {
+  if (!allTracks.length || !active) return;
+
+  var f = analyze(history);
+  var q = featureQuery(f);
+  var col = featureColor(f);
+  var matches = findMatches(q, EMIT_N + 3);
+  var last = active.pts[active.pts.length - 1];
+  var emitted = 0;
+
+  // dominant emotion label
+  var maxE = '', maxV = 0;
+  var emos = ['relaxed','contemplative','energetic','aggressive','hypnotic','danceable','happy','radiant','somber'];
+  for (var e = 0; e < emos.length; e++) {
+    if (q[emos[e]] > maxV) { maxV = q[emos[e]]; maxE = emos[e]; }
+  }
+  if (maxE) {
+    smokeLabels.push({ text: maxE, x: last.x, y: last.y - 18, birth: performance.now() });
+  }
+
+  for (var i = 0; i < matches.length && emitted < EMIT_N; i++) {
+    var m = matches[i];
+    if (surfaced[m.track.file]) continue;
+    surfaced[m.track.file] = true;
+
+    var ang = Math.random() * Math.PI * 2;
+    var r = 35 + Math.random() * 50;
+    particles.push({
+      x: last.x, y: last.y,
+      tx: clamp(last.x + Math.cos(ang)*r, 30, W-30),
+      ty: clamp(last.y + Math.sin(ang)*r, 30, H-80),
+      track: m.track, sc: m.score,
+      r: 3.5 + m.score * 3.5,
+      col: { h: col.h, s: col.s, l: col.l },
+      a: 0, ta: 0.55 + m.score * 0.35,
+      birth: performance.now() + emitted * 250,
+      bph: Math.random() * Math.PI * 2,
+      bam: 1 + Math.random() * 1.5,
+      playing: false
+    });
+    emitted++;
+  }
+
+  while (particles.length > MAX_P) particles.shift();
+}
+
+/* ── find particle ────────────────────────────────────── */
+function particleAt(x, y) {
+  var best = null, bd = TAP_R;
+  for (var i = 0; i < particles.length; i++) {
+    var p = particles[i];
+    if (p.a < 0.08) continue;
+    var d = dst(x, y, p.x, p.y);
+    if (d < bd) { bd = d; best = p; }
+  }
+  return best;
+}
+
+/* ── track similarity (cosine) ────────────────────────── */
+function trackSim(a, b) {
+  var dims = ['relaxed','contemplative','energetic','hypnotic','danceable','happy','radiant','somber'];
+  var dot = 0, ma = 0, mb = 0;
+  for (var i = 0; i < dims.length; i++) {
+    var va = a[dims[i]] || 0, vb = b[dims[i]] || 0;
+    dot += va*vb; ma += va*va; mb += vb*vb;
+  }
+  var den = Math.sqrt(ma) * Math.sqrt(mb);
+  return den > 0 ? dot / den : 0;
+}
+
+/* ── audio ────────────────────────────────────────────── */
+audio.addEventListener('ended', autoNext);
+audio.addEventListener('timeupdate', function () {
+  if (!audio.duration) return;
+  $prog.style.width = (audio.currentTime / audio.duration * 100) + '%';
+  $pTime.textContent = fmt(audio.currentTime) + ' / ' + fmt(audio.duration);
+});
+$ppBtn.addEventListener('click', function () { togglePlay(); });
+
+function playTrack(t) {
+  curTrack = t;
+  audio.src = '/music/' + encodeURI(t.file.replace(/.*\/music\//, ''));
+  audio.play().catch(function () {});
+  playing = true;
+  $pTitle.textContent = t.title; $pArtist.textContent = t.artist;
+  $ppBtn.textContent = '⏸'; $player.classList.add('show');
+  $prog.style.width = '0%';
+  for (var i = 0; i < particles.length; i++) particles[i].playing = (particles[i].track === t);
+  recent.push(t.file);
+  if (recent.length > 25) recent.shift();
+}
+
+function togglePlay() {
+  if (!curTrack) return;
+  if (playing) { audio.pause(); playing = false; $ppBtn.textContent = '▶'; }
+  else { audio.play(); playing = true; $ppBtn.textContent = '⏸'; }
+}
+
+function autoNext() {
+  if (!curTrack) return;
+  var cp = null;
+  for (var i = 0; i < particles.length; i++) { if (particles[i].playing) { cp = particles[i]; break; } }
+  if (!cp) return;
+
+  var best = null, bd = Infinity;
+  for (var j = 0; j < particles.length; j++) {
+    var p = particles[j];
+    if (p === cp || p.a < 0.1 || recent.indexOf(p.track.file) !== -1) continue;
+    var d = dst(p.x, p.y, cp.x, cp.y);
+    if (d < bd) { bd = d; best = p; }
+  }
+  if (!best) { recent = []; return autoNext(); }
+  if (best) playTrack(best.track);
+}
+
+/* ── keyboard + clear ─────────────────────────────────── */
+document.addEventListener('keydown', function (e) {
+  if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+  if (e.key === 'Escape') clearAll();
+});
+document.getElementById('clearBtn').addEventListener('click', clearAll);
+
+function clearAll() {
+  strokes = []; particles = []; surfaced = {}; smokeLabels = [];
+}
+
+/* ── render ───────────────────────────────────────────── */
+var lastT = performance.now();
+
+function render(now) {
+  requestAnimationFrame(render);
+  var dt = Math.min(50, now - lastT) / 1000;
+  lastT = now;
+  cx.clearRect(0, 0, W, H);
+
+  drawAmbient(now);
+  drawStrokes(now);
+  drawParticles(now);
+  drawSmoke(now);
+  drawLabels(now);
+}
+
+function drawAmbient(now) {
+  for (var i = 0; i < ambientD.length; i++) {
+    var d = ambientD[i];
+    d.x += d.vx; d.y += d.vy;
+    if (d.x < 0 || d.x > W) d.vx *= -1;
+    if (d.y < 0 || d.y > H) d.vy *= -1;
+    var pulse = 0.5 + 0.5 * Math.sin(now * 0.0008 + d.ph);
+    cx.beginPath();
+    cx.arc(d.x, d.y, d.r, 0, 6.283);
+    cx.fillStyle = 'rgba(180,180,200,' + (0.04 + pulse * 0.04).toFixed(3) + ')';
+    cx.fill();
+  }
+}
+
+function drawStrokes(now) {
+  for (var s = strokes.length - 1; s >= 0; s--) {
+    var st = strokes[s];
+    var age = (now - st.birth) / 1000;
+    var alpha = st === active ? 0.75 : Math.max(0, 0.75 * (1 - age / STROKE_FADE));
+    if (alpha < 0.005) { strokes.splice(s, 1); continue; }
+
+    var pts = st.pts, c = st.col;
+    if (pts.length < 2) continue;
+
+    // glow
+    cx.save();
+    cx.globalAlpha = alpha * 0.18;
+    cx.shadowColor = 'hsl(' + c.h + ',' + c.s + '%,' + c.l + '%)';
+    cx.shadowBlur = 14;
+    cx.lineCap = 'round'; cx.lineJoin = 'round';
+    for (var i = 1; i < pts.length; i++) {
+      cx.beginPath();
+      cx.moveTo(pts[i-1].x, pts[i-1].y);
+      cx.lineTo(pts[i].x, pts[i].y);
+      cx.strokeStyle = 'hsl(' + c.h + ',' + c.s + '%,' + c.l + '%)';
+      cx.lineWidth = (pts[i-1].w + pts[i].w) * 1.5;
+      cx.stroke();
+    }
+    cx.restore();
+
+    // main ink
+    cx.lineCap = 'round'; cx.lineJoin = 'round';
+    for (var j = 1; j < pts.length; j++) {
+      cx.beginPath();
+      cx.moveTo(pts[j-1].x, pts[j-1].y);
+      cx.lineTo(pts[j].x, pts[j].y);
+      cx.strokeStyle = 'hsla(' + c.h + ',' + c.s + '%,' + c.l + '%,' + (alpha * 0.65).toFixed(3) + ')';
+      cx.lineWidth = (pts[j-1].w + pts[j].w) / 2;
+      cx.stroke();
+    }
+  }
+}
+
+function drawParticles(now) {
+  var playIdx = -1;
+  for (var i = 0; i < particles.length; i++) { if (particles[i].playing) { playIdx = i; break; } }
+
+  for (var i = particles.length - 1; i >= 0; i--) {
+    var p = particles[i];
+    if (now < p.birth) continue;
+    var age = (now - p.birth) / 1000;
+
+    var fadeIn = Math.min(1, age / 1.2);
+    p.a = p.ta * fadeIn;
+
+    if (!p.playing && age > P_FADE_S) {
+      p.a *= Math.max(0, 1 - (age - P_FADE_S) / P_FADE_DUR);
+      if (p.a < 0.005) { particles.splice(i, 1); continue; }
+    }
+
+    p.x += (p.tx - p.x) * 0.07;
+    p.y += (p.ty - p.y) * 0.07;
+    var bob = Math.sin(now * BOB_K + p.bph) * p.bam;
+    var dy = p.y + bob;
+    var c = p.col, r = p.r;
+
+    // resonance
+    var res = 0;
+    if (playIdx >= 0 && i !== playIdx) {
+      res = trackSim(p.track, particles[playIdx].track);
+      res = Math.max(0, (res - 0.82) * 5);
+    }
+
+    if (p.playing) {
+      var br = 0.6 + 0.4 * Math.sin(now * 0.003);
+      var g = cx.createRadialGradient(p.x, dy, 0, p.x, dy, r * 6);
+      g.addColorStop(0, 'hsla(' + c.h + ',' + (c.s+10) + '%,' + (c.l+12) + '%,' + (0.12 + br*0.15) + ')');
+      g.addColorStop(0.5, 'hsla(' + c.h + ',' + c.s + '%,' + c.l + '%,' + (0.03 + br*0.05) + ')');
+      g.addColorStop(1, 'hsla(' + c.h + ',' + c.s + '%,' + c.l + '%,0)');
+      cx.fillStyle = g; cx.beginPath(); cx.arc(p.x, dy, r*6, 0, 6.283); cx.fill();
+      cx.beginPath(); cx.arc(p.x, dy, r*1.3, 0, 6.283);
+      cx.fillStyle = 'hsla(' + c.h + ',' + (c.s+10) + '%,' + (c.l+15) + '%,' + (p.a*br).toFixed(3) + ')';
+      cx.fill();
+    } else if (res > 0) {
+      var ra = res * 0.3 * (0.7 + 0.3 * Math.sin(now * 0.002 + p.bph));
+      var gr = cx.createRadialGradient(p.x, dy, 0, p.x, dy, r*3.5);
+      gr.addColorStop(0, 'hsla(' + c.h + ',' + c.s + '%,' + c.l + '%,' + ra + ')');
+      gr.addColorStop(1, 'hsla(' + c.h + ',' + c.s + '%,' + c.l + '%,0)');
+      cx.fillStyle = gr; cx.beginPath(); cx.arc(p.x, dy, r*3.5, 0, 6.283); cx.fill();
+    }
+
+    // main dot
+    cx.beginPath(); cx.arc(p.x, dy, r, 0, 6.283);
+    cx.fillStyle = 'hsla(' + c.h + ',' + c.s + '%,' + c.l + '%,' + p.a.toFixed(3) + ')';
+    cx.fill();
+
+    // inner core
+    cx.beginPath(); cx.arc(p.x, dy, r*0.35, 0, 6.283);
+    cx.fillStyle = 'hsla(' + c.h + ',' + Math.max(0,c.s-10) + '%,' + Math.min(85,c.l+25) + '%,' + (p.a*0.75).toFixed(3) + ')';
+    cx.fill();
+  }
+}
+
+function drawSmoke(now) {
+  for (var i = smokeLabels.length - 1; i >= 0; i--) {
+    var l = smokeLabels[i];
+    var age = (now - l.birth) / 1000;
+    if (age > 3) { smokeLabels.splice(i, 1); continue; }
+    var alpha = 0.45 * Math.max(0, 1 - age / 3);
+    cx.save();
+    cx.font = '9px system-ui, -apple-system, sans-serif';
+    cx.textAlign = 'center';
+    cx.fillStyle = 'rgba(196,112,75,' + alpha.toFixed(3) + ')';
+    cx.fillText(l.text, l.x, l.y - age * 10);
+    cx.restore();
+  }
+}
+
+function drawLabels(now) {
+  // hovered particle label
+  var hov = null;
+  if (ptrId == null && hoverX >= 0) hov = particleAt(hoverX, hoverY);
+
+  for (var i = 0; i < particles.length; i++) {
+    var p = particles[i];
+    if (now < p.birth || p.a < 0.12) continue;
+    if (!p.playing && p !== hov) continue;
+
+    var bob = Math.sin(now * BOB_K + p.bph) * p.bam;
+    var label = p.track.artist + ' — ' + p.track.title;
+    cx.save();
+    cx.font = '10px system-ui, -apple-system, sans-serif';
+    var tw = cx.measureText(label).width;
+    var lx = clamp(p.x - tw/2, 8, W - tw - 8);
+    var ly = p.y + bob - p.r - 16;
+    if (ly < 14) ly = p.y + bob + p.r + 18;
+
+    cx.fillStyle = 'rgba(10,10,14,0.82)';
+    if (cx.roundRect) {
+      cx.beginPath(); cx.roundRect(lx-7, ly-10, tw+14, 17, 4); cx.fill();
+      cx.strokeStyle = 'hsla(' + p.col.h + ',' + p.col.s + '%,' + p.col.l + '%,0.25)';
+      cx.lineWidth = 0.5; cx.stroke();
+    } else {
+      cx.fillRect(lx-7, ly-10, tw+14, 17);
+    }
+
+    cx.fillStyle = 'rgba(232,230,227,0.85)';
+    cx.fillText(label, lx, ly);
+    cx.restore();
+  }
+}
+
+/* ── init ─────────────────────────────────────────────── */
+requestAnimationFrame(render);
+
+})();
+</script>
+</body>
+</html>

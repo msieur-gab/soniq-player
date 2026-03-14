@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Soniq Lab — Sonic Threads</title>
+<style>
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #08080c; color: #e8e6e3;
+    height: 100vh; width: 100vw; overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    touch-action: none;
+    user-select: none; -webkit-user-select: none;
+  }
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: 9999;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    background-repeat: repeat; background-size: 256px 256px; opacity: 0.4;
+  }
+
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .back {
+    position: fixed; top: 14px; right: 20px; z-index: 10;
+    color: #3a3a3a; text-decoration: none; font-size: 11px;
+    transition: color 0.2s;
+  }
+  .back:hover { color: #e8e6e3; }
+  .title {
+    position: fixed; top: 14px; left: 20px; z-index: 10;
+    font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase;
+    color: #c4704b; opacity: 0.5; pointer-events: none;
+  }
+
+  .match-count {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+    z-index: 10; font-size: 10px; color: #5a5a58;
+    pointer-events: none; transition: opacity 0.3s;
+  }
+
+  .player {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 100;
+    height: 52px; background: rgba(8, 8, 12, 0.88);
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    border-top: 1px solid #151518;
+    display: flex; align-items: center;
+    padding: 0 20px; gap: 14px;
+    transform: translateY(100%);
+    transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .player.show { transform: translateY(0); }
+  .player-progress { position: absolute; top: -1px; left: 0; height: 2px; background: #c4704b; transition: width 0.25s linear; }
+  .player-btn {
+    width: 32px; height: 32px;
+    background: none; border: 1px solid #2a2a2e; border-radius: 50%;
+    color: #e8e6e3; font-size: 13px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: border-color 0.2s; flex-shrink: 0;
+  }
+  .player-btn:hover { border-color: #c4704b; }
+  .player-info { flex: 1; min-width: 0; }
+  .player-title { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .player-artist { font-size: 10px; color: #5a5a58; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .player-time { font-size: 9px; color: #3a3a3a; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+  .intro {
+    position: fixed; inset: 0; z-index: 200;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    pointer-events: none; opacity: 1; transition: opacity 1.8s ease;
+  }
+  .intro.gone { opacity: 0; }
+  .intro-title { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; font-size: 24px; color: #c4704b; opacity: 0.6; margin-bottom: 12px; }
+  .intro-sub { font-size: 12px; color: #4a4a4a; }
+  .intro-hint { font-size: 10px; color: #2a2a2e; margin-top: 5px; }
+
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+<div class="title">threads</div>
+<a href="/" class="back">← back</a>
+<div class="match-count" id="matchCount"></div>
+
+<div class="player" id="player">
+  <div class="player-progress" id="prog"></div>
+  <button class="player-btn" id="ppBtn">▶</button>
+  <div class="player-info">
+    <div class="player-title" id="pTitle">—</div>
+    <div class="player-artist" id="pArtist">—</div>
+  </div>
+  <div class="player-time" id="pTime">0:00</div>
+</div>
+
+<div class="intro" id="intro">
+  <div class="intro-title">Sonic Threads</div>
+  <div class="intro-sub" id="introSub">loading…</div>
+  <div class="intro-hint">drag on any axis to brush · tap a thread to play</div>
+</div>
+
+<script>
+(function () {
+'use strict';
+
+/* ── axis definitions ─────────────────────────────────── */
+var AXES = [
+  { key: 'valence',   label: 'Valence',   norm: function(t){ return ((t.valence||5)-1)/8; } },
+  { key: 'arousal',   label: 'Arousal',    norm: function(t){ return ((t.arousal||5)-1)/8; } },
+  { key: 'energetic', label: 'Energy',     norm: function(t){ return t.energetic||0; } },
+  { key: 'happy',     label: 'Happy',      norm: function(t){ return t.happy||0; } },
+  { key: 'sad',       label: 'Sad',        norm: function(t){ return t.sad||0; } },
+  { key: 'relaxed',   label: 'Relaxed',    norm: function(t){ return t.relaxed||0; } },
+  { key: 'acoustic',  label: 'Acoustic',   norm: function(t){ return t.acoustic||0; } },
+  { key: 'danceable', label: 'Danceable',  norm: function(t){ return t.danceable||0; } },
+  { key: 'hypnotic',  label: 'Hypnotic',   norm: function(t){ return t.hypnotic||0; } },
+];
+var N_AXES = AXES.length;
+
+/* ── constants ────────────────────────────────────────── */
+var MX = 60, MY = 55, MB = 70;   // margins (left, top, bottom)
+var PLAYER_H = 52;
+var SNAP_D = 28;                  // max distance to snap to axis
+var BASE_ALPHA = 0.035;
+var MATCH_ALPHA = 0.35;
+var DIM_ALPHA = 0.008;
+var HIT_D = 12;                   // tap hit distance for threads
+
+/* ── elements ─────────────────────────────────────────── */
+var cv = document.getElementById('c');
+var cx = cv.getContext('2d');
+var $player = document.getElementById('player');
+var $prog = document.getElementById('prog');
+var $ppBtn = document.getElementById('ppBtn');
+var $pTitle = document.getElementById('pTitle');
+var $pArtist = document.getElementById('pArtist');
+var $pTime = document.getElementById('pTime');
+var $intro = document.getElementById('intro');
+var $introSub = document.getElementById('introSub');
+var $matchCount = document.getElementById('matchCount');
+
+/* ── state ────────────────────────────────────────────── */
+var W, H;
+var tracks = [];
+var lines = [];               // [trackIdx][axisIdx] = { x, y }
+var vals = [];                // [trackIdx][axisIdx] = normalized value (0-1)
+var colors = [];              // [trackIdx] = { hue, sat, lit }
+var brushes = [];             // [axisIdx] = { min, max } or null
+var axisX = [];               // [axisIdx] = canvas x
+var axTop, axBot;             // axis top/bottom y
+var brushing = null;          // { axisIdx, startY, startVal }
+var tapStart = null;
+var cur = null;
+var audio = new Audio();
+var playing = false;
+var recent = [];
+var introUp = true;
+var matchingSet = null;       // Set of matching track indices (or null = all)
+
+/* ── helpers ──────────────────────────────────────────── */
+function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+function dist2(ax, ay, bx, by) { var dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; }
+function fmtTime(s) {
+  if (!s || !isFinite(s)) return '0:00';
+  var m = Math.floor(s / 60), ss = Math.floor(s % 60);
+  return m + ':' + (ss < 10 ? '0' : '') + ss;
+}
+
+/* ── resize ───────────────────────────────────────────── */
+function resize() {
+  var dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  cv.width = W * dpr;
+  cv.height = H * dpr;
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  layoutAxes();
+  if (tracks.length) buildLines();
+}
+window.addEventListener('resize', resize);
+resize();
+
+function layoutAxes() {
+  axTop = MY + 8;
+  axBot = H - MB - PLAYER_H;
+  var usable = W - 2 * MX;
+  axisX = [];
+  for (var i = 0; i < N_AXES; i++) {
+    axisX.push(MX + (i / (N_AXES - 1)) * usable);
+  }
+}
+
+/* ── data ─────────────────────────────────────────────── */
+function loadTracks() {
+  fetch('/api/tracks').then(function (r) { return r.json(); })
+  .then(function (data) {
+    tracks = data;
+    $introSub.textContent = tracks.length + ' threads';
+    brushes = new Array(N_AXES).fill(null);
+
+    // pre-compute normalized values & colors
+    vals = tracks.map(function (t) {
+      return AXES.map(function (a) { return a.norm(t); });
+    });
+
+    colors = tracks.map(function (t) {
+      var val = t.valence || 5;
+      var ener = t.energetic || 0;
+      var rad = t.radiant != null ? t.radiant : 0.5;
+      return {
+        hue: 220 - ((val - 1) / 8) * 190,
+        sat: 35 + ener * 55,
+        lit: 28 + rad * 37
+      };
+    });
+
+    buildLines();
+    setTimeout(function () { if (introUp) { $intro.classList.add('gone'); introUp = false; } }, 4000);
+  })
+  .catch(function () { $introSub.textContent = 'could not load tracks'; });
+}
+
+function buildLines() {
+  lines = [];
+  for (var ti = 0; ti < tracks.length; ti++) {
+    var pts = [];
+    for (var ai = 0; ai < N_AXES; ai++) {
+      pts.push({
+        x: axisX[ai],
+        y: axTop + (1 - vals[ti][ai]) * (axBot - axTop)
+      });
+    }
+    lines.push(pts);
+  }
+}
+
+/* ── brushing ─────────────────────────────────────────── */
+function updateMatching() {
+  var anyBrush = brushes.some(function (b) { return b !== null; });
+  if (!anyBrush) {
+    matchingSet = null;
+    $matchCount.textContent = '';
+    return;
+  }
+
+  matchingSet = new Set();
+  for (var ti = 0; ti < tracks.length; ti++) {
+    var match = true;
+    for (var ai = 0; ai < N_AXES; ai++) {
+      if (!brushes[ai]) continue;
+      var v = vals[ti][ai];
+      if (v < brushes[ai].min || v > brushes[ai].max) { match = false; break; }
+    }
+    if (match) matchingSet.add(ti);
+  }
+  $matchCount.textContent = matchingSet.size + ' / ' + tracks.length + ' matching';
+}
+
+/* ── pointer events ───────────────────────────────────── */
+cv.addEventListener('pointerdown', function (e) {
+  e.preventDefault();
+  if (introUp) { $intro.classList.add('gone'); introUp = false; }
+
+  // check if near an axis → start brushing
+  var nearAxis = -1;
+  for (var i = 0; i < N_AXES; i++) {
+    if (Math.abs(e.clientX - axisX[i]) < SNAP_D) { nearAxis = i; break; }
+  }
+
+  if (nearAxis >= 0) {
+    var v = 1 - (e.clientY - axTop) / (axBot - axTop);
+    v = clamp(v, 0, 1);
+    brushing = { axis: nearAxis, startV: v };
+    brushes[nearAxis] = { min: v, max: v };
+    updateMatching();
+  }
+
+  tapStart = { x: e.clientX, y: e.clientY, t: performance.now(), axis: nearAxis };
+});
+
+cv.addEventListener('pointermove', function (e) {
+  if (!brushing) return;
+  e.preventDefault();
+  var v = 1 - (e.clientY - axTop) / (axBot - axTop);
+  v = clamp(v, 0, 1);
+  brushes[brushing.axis] = {
+    min: Math.min(brushing.startV, v),
+    max: Math.max(brushing.startV, v)
+  };
+  updateMatching();
+
+  if (tapStart) {
+    var d = dist2(e.clientX, e.clientY, tapStart.x, tapStart.y);
+    if (d > 196) tapStart = null;
+  }
+});
+
+cv.addEventListener('pointerup', function (e) {
+  var wasBrushing = !!brushing;
+  brushing = null;
+
+  if (tapStart && performance.now() - tapStart.t < 300) {
+    if (tapStart.axis >= 0 && wasBrushing) {
+      // very short brush = clear it
+      var b = brushes[tapStart.axis];
+      if (b && Math.abs(b.max - b.min) < 0.03) {
+        brushes[tapStart.axis] = null;
+        updateMatching();
+      }
+    } else {
+      // tap away from axes → try to play nearest thread
+      onTap(tapStart.x, tapStart.y);
+    }
+  }
+  tapStart = null;
+});
+
+cv.addEventListener('pointercancel', function () { brushing = null; tapStart = null; });
+
+function onTap(x, y) {
+  // find which axis pair we're between
+  var leftAx = -1;
+  for (var i = 0; i < N_AXES - 1; i++) {
+    if (x >= axisX[i] && x <= axisX[i + 1]) { leftAx = i; break; }
+  }
+  if (leftAx < 0) return;
+
+  // interpolate y for each track at this x
+  var frac = (x - axisX[leftAx]) / (axisX[leftAx + 1] - axisX[leftAx]);
+  var bestD = HIT_D * HIT_D, bestIdx = -1;
+
+  for (var ti = 0; ti < lines.length; ti++) {
+    if (matchingSet && !matchingSet.has(ti)) continue;
+    var ly = lines[ti][leftAx].y + (lines[ti][leftAx + 1].y - lines[ti][leftAx].y) * frac;
+    var dy = ly - y;
+    if (dy * dy < bestD) { bestD = dy * dy; bestIdx = ti; }
+  }
+  if (bestIdx >= 0) playTrack(tracks[bestIdx], bestIdx);
+}
+
+/* ── keyboard ─────────────────────────────────────────── */
+document.addEventListener('keydown', function (e) {
+  if (e.key === ' ') {
+    e.preventDefault();
+    if (!cur) return;
+    if (playing) { audio.pause(); playing = false; $ppBtn.textContent = '▶'; }
+    else { audio.play(); playing = true; $ppBtn.textContent = '⏸'; }
+  }
+  if (e.key === 'Escape') {
+    brushes = new Array(N_AXES).fill(null);
+    updateMatching();
+  }
+});
+
+/* ── audio ────────────────────────────────────────────── */
+audio.addEventListener('ended', autoNext);
+audio.addEventListener('timeupdate', function () {
+  if (!audio.duration) return;
+  $prog.style.width = (audio.currentTime / audio.duration * 100) + '%';
+  $pTime.textContent = fmtTime(audio.currentTime) + ' / ' + fmtTime(audio.duration);
+});
+$ppBtn.addEventListener('click', function () {
+  if (!cur) return;
+  if (playing) { audio.pause(); playing = false; $ppBtn.textContent = '▶'; }
+  else { audio.play(); playing = true; $ppBtn.textContent = '⏸'; }
+});
+
+function playTrack(t, idx) {
+  cur = { track: t, idx: idx };
+  audio.src = '/music/' + encodeURI(t.file.replace(/.*\/music\//, ''));
+  audio.play().catch(function () {});
+  playing = true;
+  $pTitle.textContent = t.title;
+  $pArtist.textContent = t.artist;
+  $ppBtn.textContent = '⏸';
+  $player.classList.add('show');
+  $prog.style.width = '0%';
+  recent.push(idx);
+  if (recent.length > 30) recent.shift();
+}
+
+function autoNext() {
+  if (!cur) return;
+  // find nearest thread by value similarity
+  var curVals = vals[cur.idx];
+  var best = -1, bestD = Infinity;
+  for (var i = 0; i < vals.length; i++) {
+    if (i === cur.idx || recent.indexOf(i) !== -1) continue;
+    if (matchingSet && !matchingSet.has(i)) continue;
+    var d = 0;
+    for (var a = 0; a < N_AXES; a++) {
+      var dv = curVals[a] - vals[i][a];
+      d += dv * dv;
+    }
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  if (best < 0) { recent = []; return autoNext(); }
+  if (best >= 0) playTrack(tracks[best], best);
+}
+
+/* ── render ───────────────────────────────────────────── */
+function render(now) {
+  requestAnimationFrame(render);
+  if (!lines.length) return;
+
+  cx.clearRect(0, 0, W, H);
+  cx.fillStyle = '#08080c';
+  cx.fillRect(0, 0, W, H);
+
+  var hasBrush = matchingSet !== null;
+
+  // === draw axes ===
+  for (var ai = 0; ai < N_AXES; ai++) {
+    var x = axisX[ai];
+
+    // axis line
+    cx.beginPath();
+    cx.moveTo(x, axTop);
+    cx.lineTo(x, axBot);
+    cx.strokeStyle = '#1a1a1e';
+    cx.lineWidth = 1;
+    cx.stroke();
+
+    // label
+    cx.save();
+    cx.font = '10px system-ui';
+    cx.textAlign = 'center';
+    cx.fillStyle = '#5a5a58';
+    cx.fillText(AXES[ai].label, x, axTop - 14);
+
+    // tick marks (0, 0.5, 1)
+    cx.font = '8px system-ui';
+    cx.fillStyle = '#2a2a2e';
+    cx.fillText('1', x + 10, axTop + 4);
+    cx.fillText('0', x + 10, axBot + 4);
+    cx.restore();
+
+    // brush highlight
+    if (brushes[ai]) {
+      var by0 = axTop + (1 - brushes[ai].max) * (axBot - axTop);
+      var by1 = axTop + (1 - brushes[ai].min) * (axBot - axTop);
+      cx.fillStyle = 'rgba(196,112,75,0.12)';
+      cx.fillRect(x - 14, by0, 28, by1 - by0);
+      cx.beginPath();
+      cx.moveTo(x - 14, by0); cx.lineTo(x + 14, by0);
+      cx.moveTo(x - 14, by1); cx.lineTo(x + 14, by1);
+      cx.strokeStyle = 'rgba(196,112,75,0.35)';
+      cx.lineWidth = 0.8;
+      cx.stroke();
+
+      // range labels
+      cx.save();
+      cx.font = '8px system-ui';
+      cx.fillStyle = 'rgba(196,112,75,0.5)';
+      cx.textAlign = 'center';
+      cx.fillText(brushes[ai].max.toFixed(2), x, by0 - 4);
+      cx.fillText(brushes[ai].min.toFixed(2), x, by1 + 10);
+      cx.restore();
+    }
+  }
+
+  // === draw dim lines (non-matching or all when no brush) ===
+  if (hasBrush) {
+    cx.beginPath();
+    for (var ti = 0; ti < lines.length; ti++) {
+      if (matchingSet.has(ti)) continue;
+      var pts = lines[ti];
+      cx.moveTo(pts[0].x, pts[0].y);
+      for (var j = 1; j < pts.length; j++) cx.lineTo(pts[j].x, pts[j].y);
+    }
+    cx.strokeStyle = 'rgba(80,80,80,' + DIM_ALPHA + ')';
+    cx.lineWidth = 0.5;
+    cx.stroke();
+  }
+
+  // === draw visible lines ===
+  if (!hasBrush) {
+    // no brush: batch all lines by hue groups for color
+    var groups = {};
+    for (var ti = 0; ti < lines.length; ti++) {
+      var hGroup = Math.round(colors[ti].hue / 15);
+      if (!groups[hGroup]) groups[hGroup] = [];
+      groups[hGroup].push(ti);
+    }
+    for (var g in groups) {
+      var hue = g * 15;
+      cx.beginPath();
+      var idxs = groups[g];
+      for (var k = 0; k < idxs.length; k++) {
+        var pts = lines[idxs[k]];
+        cx.moveTo(pts[0].x, pts[0].y);
+        for (var j = 1; j < pts.length; j++) cx.lineTo(pts[j].x, pts[j].y);
+      }
+      cx.strokeStyle = 'hsla(' + hue + ',50%,45%,' + BASE_ALPHA + ')';
+      cx.lineWidth = 0.8;
+      cx.stroke();
+    }
+  } else {
+    // with brush: draw matching lines individually with color
+    matchingSet.forEach(function (ti) {
+      var c = colors[ti];
+      var pts = lines[ti];
+      cx.beginPath();
+      cx.moveTo(pts[0].x, pts[0].y);
+      for (var j = 1; j < pts.length; j++) cx.lineTo(pts[j].x, pts[j].y);
+      cx.strokeStyle = 'hsla(' + c.hue + ',' + c.sat + '%,' + c.lit + '%,' + MATCH_ALPHA + ')';
+      cx.lineWidth = 1.2;
+      cx.stroke();
+    });
+  }
+
+  // === playing track line ===
+  if (cur) {
+    var ci = cur.idx;
+    var cc = colors[ci];
+    var cpts = lines[ci];
+    var pulse = playing ? (Math.sin(now * 0.003) * 0.15 + 0.75) : 0.6;
+
+    cx.beginPath();
+    cx.moveTo(cpts[0].x, cpts[0].y);
+    for (var j = 1; j < cpts.length; j++) cx.lineTo(cpts[j].x, cpts[j].y);
+    cx.strokeStyle = 'hsla(' + cc.hue + ',' + cc.sat + '%,' + cc.lit + '%,' + pulse + ')';
+    cx.lineWidth = 2;
+    cx.stroke();
+
+    // dots at axis intersections
+    for (var j = 0; j < cpts.length; j++) {
+      cx.beginPath();
+      cx.arc(cpts[j].x, cpts[j].y, 3, 0, 6.283);
+      cx.fillStyle = 'hsla(' + cc.hue + ',' + cc.sat + '%,' + cc.lit + '%,' + pulse + ')';
+      cx.fill();
+    }
+
+    // label near middle axis
+    var midAx = Math.floor(N_AXES / 2);
+    var lx = cpts[midAx].x + 10;
+    var ly = cpts[midAx].y;
+    cx.save();
+    cx.shadowColor = 'rgba(0,0,0,0.8)';
+    cx.shadowBlur = 5;
+    cx.font = '11px system-ui';
+    cx.textAlign = 'left';
+    cx.fillStyle = 'rgba(232,230,227,' + pulse + ')';
+    cx.fillText(cur.track.title, lx, ly - 4);
+    cx.font = '9px system-ui';
+    cx.fillStyle = 'rgba(90,90,88,' + (pulse * 0.7) + ')';
+    cx.fillText(cur.track.artist, lx, ly + 9);
+    cx.restore();
+  }
+}
+
+/* ── init ─────────────────────────────────────────────── */
+loadTracks();
+requestAnimationFrame(render);
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Soniq Lab — Sonic Tree</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #0e0e10; color: #e8e6e3;
+    height: 100vh; overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    touch-action: none;
+  }
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: 9999;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    background-repeat: repeat; background-size: 256px 256px; opacity: 0.4;
+  }
+
+  .top-bar {
+    display: flex; align-items: center; gap: 16px;
+    padding: 16px 24px; border-bottom: 1px solid #1e1e22;
+  }
+  .top-bar a { color: #6e6d6a; text-decoration: none; font-size: 13px; transition: color 0.2s; }
+  .top-bar a:hover { color: #e8e6e3; }
+  .top-bar h1 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; font-size: 20px; }
+  .top-bar .status { font-size: 12px; color: #6e6d6a; margin-left: auto; }
+
+  .main { position: relative; height: calc(100vh - 57px - 56px); overflow: hidden; }
+  .main canvas { display: block; width: 100%; height: 100%; }
+
+  /* Tooltip */
+  .tooltip {
+    position: fixed; z-index: 150;
+    background: #1a1a1e; border: 1px solid #2a2a2e; border-radius: 8px;
+    padding: 12px 16px; pointer-events: none;
+    opacity: 0; transition: opacity 0.15s; max-width: 260px;
+  }
+  .tooltip.visible { opacity: 1; }
+  .tt-name { font-size: 13px; font-weight: 500; margin-bottom: 2px; }
+  .tt-count { font-size: 10px; color: #6e6d6a; margin-bottom: 8px; }
+  .tt-bar-row { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+  .tt-bar-label { font-size: 9px; color: #5a5a58; width: 65px; text-align: right; }
+  .tt-bar { flex: 1; height: 4px; background: #1e1e22; border-radius: 2px; overflow: hidden; }
+  .tt-bar-fill { height: 100%; border-radius: 2px; }
+  .tt-bar-val { font-size: 9px; color: #4a4a4a; width: 28px; font-variant-numeric: tabular-nums; }
+
+  /* Detail panel */
+  .detail-panel {
+    position: absolute; top: 0; right: 0; bottom: 0; width: 320px;
+    background: rgba(14,14,16,0.95); border-left: 1px solid #1e1e22;
+    display: flex; flex-direction: column;
+    transform: translateX(100%); transition: transform 0.25s ease;
+    z-index: 100;
+  }
+  .detail-panel.open { transform: translateX(0); }
+  .dp-header {
+    padding: 16px 20px; border-bottom: 1px solid #1e1e22;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .dp-name { font-size: 14px; font-weight: 500; flex: 1; }
+  .dp-count { font-size: 11px; color: #6e6d6a; }
+  .dp-close {
+    background: none; border: none; color: #4a4a4a; cursor: pointer;
+    font-size: 16px; padding: 2px 6px;
+  }
+  .dp-close:hover { color: #e8e6e3; }
+  .dp-tracks { flex: 1; overflow-y: auto; padding: 4px 0; }
+  .dp-tracks::-webkit-scrollbar { width: 4px; }
+  .dp-tracks::-webkit-scrollbar-thumb { background: #2a2a2e; border-radius: 2px; }
+  .dp-track {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 20px; cursor: pointer; transition: background 0.1s;
+    border-bottom: 1px solid #141416;
+  }
+  .dp-track:hover { background: rgba(196,112,75,0.06); }
+  .dp-track.playing { background: rgba(196,112,75,0.1); }
+  .dp-track-num { font-size: 10px; color: #3a3a3a; width: 16px; text-align: right; }
+  .dp-track.playing .dp-track-num { color: #c4704b; }
+  .dp-track-info { flex: 1; min-width: 0; }
+  .dp-track-title { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dp-track-meta { font-size: 10px; color: #5a5a58; }
+
+  /* Player */
+  .player-bar {
+    display: flex; align-items: center; gap: 12px;
+    height: 56px; padding: 0 24px;
+    border-top: 1px solid #1e1e22; background: #141416; flex-shrink: 0;
+  }
+  .player-btn {
+    background: none; border: none; cursor: pointer;
+    color: #888; padding: 4px; transition: color 0.15s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .player-btn:hover { color: #e8e6e3; }
+  .player-btn svg { width: 20px; height: 20px; fill: currentColor; }
+  .player-btn.play-btn svg { width: 24px; height: 24px; }
+  .player-track-info { flex: 1; min-width: 0; }
+  .player-track-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .player-track-meta { font-size: 11px; color: #5a5a58; margin-top: 1px; }
+  .player-seek {
+    flex: 1; max-width: 280px; -webkit-appearance: none; appearance: none;
+    height: 3px; background: #2a2a2e; border-radius: 2px; outline: none; cursor: pointer;
+  }
+  .player-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; border-radius: 50%; background: #c4704b; cursor: pointer; }
+  .player-time { font-size: 11px; color: #5a5a58; font-variant-numeric: tabular-nums; min-width: 80px; text-align: right; }
+  .player-idle { font-size: 12px; color: #4a4a4a; }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <a href="index.html">&larr; Prototypes</a>
+  <h1>Sonic Tree</h1>
+  <span class="status" id="status">Loading...</span>
+</div>
+
+<div class="main" id="main">
+  <canvas id="tree"></canvas>
+
+  <div class="tooltip" id="tooltip">
+    <div class="tt-name" id="tt-name"></div>
+    <div class="tt-count" id="tt-count"></div>
+    <div id="tt-bars"></div>
+  </div>
+
+  <div class="detail-panel" id="detail-panel">
+    <div class="dp-header">
+      <span class="dp-name" id="dp-name"></span>
+      <span class="dp-count" id="dp-count"></span>
+      <button class="dp-close" id="dp-close">&times;</button>
+    </div>
+    <div class="dp-tracks" id="dp-tracks"></div>
+  </div>
+</div>
+
+<div class="player-bar">
+  <button class="player-btn" id="prev-btn">
+    <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+  </button>
+  <button class="player-btn play-btn" id="play-btn">
+    <svg viewBox="0 0 24 24" id="play-icon"><path d="M8 5v14l11-7z"/></svg>
+  </button>
+  <button class="player-btn" id="next-btn">
+    <svg viewBox="0 0 24 24"><path d="M16 18h2V6h-2zM6 18l8.5-6L6 6z"/></svg>
+  </button>
+  <div class="player-track-info" id="player-info">
+    <span class="player-idle">Click an artist on the tree to explore</span>
+  </div>
+  <input type="range" class="player-seek" id="seek-bar" min="0" max="100" value="0">
+  <span class="player-time" id="player-time"></span>
+</div>
+
+<script>
+// ── CLS dimensions for similarity vector ──
+var CLS_KEYS = [
+  'happy','sad','relaxed','aggressive','party','acoustic',
+  'danceable','instrumental','vocal','tonal','atonal',
+  'radiant','somber','brilliant','warm',
+  'energetic','still','hypnotic','varied','contemplative','restless'
+];
+
+// Dimensions to show in tooltips and for branch coloring
+var SHOW_DIMS = [
+  { key: 'energetic',     label: 'energetic',     color: [196, 112, 75] },
+  { key: 'hypnotic',      label: 'hypnotic',      color: [139, 107, 155] },
+  { key: 'contemplative', label: 'contemplative', color: [107, 123, 165] },
+  { key: 'happy',         label: 'happy',         color: [196, 176, 75] },
+  { key: 'relaxed',       label: 'relaxed',       color: [107, 196, 166] },
+  { key: 'somber',        label: 'somber',        color: [90, 104, 136] },
+  { key: 'aggressive',    label: 'aggressive',    color: [206, 74, 74] },
+  { key: 'acoustic',      label: 'acoustic',      color: [160, 146, 107] },
+  { key: 'danceable',     label: 'danceable',     color: [232, 123, 91] },
+  { key: 'instrumental',  label: 'instrumental',  color: [123, 158, 184] },
+];
+
+// ── State ──
+var allTracks = [];
+var artists = [];     // { name, count, tracks, vector }
+var tree = null;
+var maxDist = 0;
+var leafPositions = []; // { x, y, artist, node } for hit testing
+var hoveredLeaf = -1;
+var selectedArtist = null;
+var playlist = [];
+var currentIndex = -1;
+
+// ── Canvas ──
+var canvas = document.getElementById('tree');
+var ctx = canvas.getContext('2d');
+var mainEl = document.getElementById('main');
+var cw, ch, cx, cy, maxR;
+
+function resizeCanvas() {
+  var rect = mainEl.getBoundingClientRect();
+  canvas.width = rect.width * devicePixelRatio;
+  canvas.height = rect.height * devicePixelRatio;
+  canvas.style.width = rect.width + 'px';
+  canvas.style.height = rect.height + 'px';
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  cw = rect.width;
+  ch = rect.height;
+  cx = cw / 2;
+  cy = ch / 2;
+  maxR = Math.min(cx, cy) - 90;
+  if (tree) {
+    computeLayout(tree, -Math.PI / 2, 3 * Math.PI / 2);
+    buildLeafPositions(tree);
+    drawTree();
+  }
+}
+
+// ── Build artist profiles ──
+function buildArtists() {
+  var map = {};
+  for (var i = 0; i < allTracks.length; i++) {
+    var t = allTracks[i];
+    if (!map[t.artist]) map[t.artist] = { name: t.artist, count: 0, tracks: [], sums: new Array(CLS_KEYS.length).fill(0) };
+    var a = map[t.artist];
+    a.count++;
+    a.tracks.push(t);
+    for (var j = 0; j < CLS_KEYS.length; j++) {
+      var key = CLS_KEYS[j];
+      a.sums[j] += (t[key] || 0);
+    }
+  }
+  artists = Object.values(map).filter(function(a) { return a.count >= 2; });
+  for (var i = 0; i < artists.length; i++) {
+    var a = artists[i];
+    a.vector = a.sums.map(function(s) { return s / a.count; });
+    // Normalize arousal/valence if present
+  }
+}
+
+// ── Euclidean distance ──
+function euclidean(a, b) {
+  var sum = 0;
+  for (var i = 0; i < a.length; i++) { var d = a[i] - b[i]; sum += d * d; }
+  return Math.sqrt(sum);
+}
+
+// ── Agglomerative clustering (average linkage) ──
+function cluster(items) {
+  var n = items.length;
+  var dist = {};
+  function key(i, j) { return Math.min(i, j) + ',' + Math.max(i, j); }
+  function getDist(i, j) { return dist[key(i, j)] || 0; }
+
+  for (var i = 0; i < n; i++) {
+    for (var j = i + 1; j < n; j++) {
+      dist[key(i, j)] = euclidean(items[i].vector, items[j].vector);
+    }
+  }
+
+  var sizes = {};
+  var active = new Set();
+  for (var i = 0; i < n; i++) { sizes[i] = 1; active.add(i); }
+
+  var merges = [];
+  for (var step = 0; step < n - 1; step++) {
+    var minD = Infinity, ma = -1, mb = -1;
+    var arr = Array.from(active);
+    for (var ii = 0; ii < arr.length; ii++) {
+      for (var jj = ii + 1; jj < arr.length; jj++) {
+        var d = getDist(arr[ii], arr[jj]);
+        if (d < minD) { minD = d; ma = arr[ii]; mb = arr[jj]; }
+      }
+    }
+    var newId = n + step;
+    merges.push({ left: ma, right: mb, distance: minD, id: newId });
+
+    for (var k of active) {
+      if (k === ma || k === mb) continue;
+      var da = getDist(ma, k);
+      var db = getDist(mb, k);
+      dist[key(newId, k)] = (da * sizes[ma] + db * sizes[mb]) / (sizes[ma] + sizes[mb]);
+    }
+    sizes[newId] = sizes[ma] + sizes[mb];
+    active.delete(ma);
+    active.delete(mb);
+    active.add(newId);
+  }
+  return merges;
+}
+
+// ── Build tree ──
+function buildTree(merges, n) {
+  var nodes = {};
+  for (var i = 0; i < n; i++) {
+    nodes[i] = { id: i, artist: artists[i], leaf: true, leafCount: 1, distance: 0 };
+  }
+  maxDist = 0;
+  for (var i = 0; i < merges.length; i++) {
+    var m = merges[i];
+    if (m.distance > maxDist) maxDist = m.distance;
+    nodes[m.id] = {
+      id: m.id, left: nodes[m.left], right: nodes[m.right],
+      distance: m.distance, leaf: false,
+      leafCount: nodes[m.left].leafCount + nodes[m.right].leafCount
+    };
+  }
+  return nodes[merges[merges.length - 1].id];
+}
+
+// ── Radial layout ──
+function computeLayout(node, startAngle, endAngle) {
+  if (node.leaf) {
+    node.angle = (startAngle + endAngle) / 2;
+    node.radius = 1.0;
+    return;
+  }
+  var total = node.left.leafCount + node.right.leafCount;
+  var leftShare = node.left.leafCount / total;
+  var mid = startAngle + leftShare * (endAngle - startAngle);
+
+  computeLayout(node.left, startAngle, mid);
+  computeLayout(node.right, mid, endAngle);
+
+  node.angle = (node.left.angle + node.right.angle) / 2;
+  node.radius = maxDist > 0 ? 0.15 + (1 - node.distance / maxDist) * 0.85 : 0.5;
+}
+
+function buildLeafPositions(node) {
+  leafPositions = [];
+  function walk(n) {
+    if (n.leaf) {
+      leafPositions.push({
+        x: cx + Math.cos(n.angle) * n.radius * maxR,
+        y: cy + Math.sin(n.angle) * n.radius * maxR,
+        artist: n.artist, node: n
+      });
+    } else {
+      walk(n.left);
+      walk(n.right);
+    }
+  }
+  walk(node);
+}
+
+// ── Get average vector for a subtree ──
+function subtreeAvg(node) {
+  if (node.leaf) return node.artist.vector;
+  var leaves = [];
+  function collect(n) { if (n.leaf) leaves.push(n.artist.vector); else { collect(n.left); collect(n.right); } }
+  collect(node);
+  var avg = new Array(CLS_KEYS.length).fill(0);
+  for (var i = 0; i < leaves.length; i++) {
+    for (var j = 0; j < CLS_KEYS.length; j++) avg[j] += leaves[i][j];
+  }
+  for (var j = 0; j < CLS_KEYS.length; j++) avg[j] /= leaves.length;
+  return avg;
+}
+
+// ── Branch color from cluster profile ──
+function branchColor(node, alpha) {
+  var avg = subtreeAvg(node);
+  var r = 0, g = 0, b = 0, total = 0;
+  for (var i = 0; i < SHOW_DIMS.length; i++) {
+    var idx = CLS_KEYS.indexOf(SHOW_DIMS[i].key);
+    if (idx < 0) continue;
+    var val = avg[idx];
+    if (val > 0.15) {
+      var c = SHOW_DIMS[i].color;
+      r += c[0] * val; g += c[1] * val; b += c[2] * val;
+      total += val;
+    }
+  }
+  if (total > 0) { r /= total; g /= total; b /= total; }
+  else { r = 100; g = 100; b = 110; }
+  return 'rgba(' + Math.round(r) + ',' + Math.round(g) + ',' + Math.round(b) + ',' + alpha + ')';
+}
+
+// ── Highlight path from root to a leaf ──
+function getPathToLeaf(root, targetId) {
+  var path = [];
+  function walk(node) {
+    if (node.leaf) return node.id === targetId;
+    if (walk(node.left)) { path.push({ node: node, child: 'left' }); return true; }
+    if (walk(node.right)) { path.push({ node: node, child: 'right' }); return true; }
+    return false;
+  }
+  walk(root);
+  return path;
+}
+
+// ── Draw tree ──
+function drawTree() {
+  ctx.clearRect(0, 0, cw, ch);
+  if (!tree) {
+    ctx.font = '13px system-ui';
+    ctx.fillStyle = '#3a3a3a';
+    ctx.textAlign = 'center';
+    ctx.fillText('Loading tree...', cx, cy);
+    return;
+  }
+
+  // Concentric guide rings
+  ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+  ctx.lineWidth = 0.5;
+  for (var r = 1; r <= 4; r++) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, maxR * r / 4, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Highlight path if artist selected
+  var highlightPath = null;
+  var siblingNodes = null; // nodes in the nearest sibling cluster
+  if (selectedArtist) {
+    var leafIdx = -1;
+    for (var i = 0; i < artists.length; i++) {
+      if (artists[i].name === selectedArtist.name) { leafIdx = i; break; }
+    }
+    if (leafIdx >= 0) {
+      highlightPath = getPathToLeaf(tree, leafIdx);
+      // Collect all nodes in the closest sibling branch for soft highlight
+      if (highlightPath.length > 0) {
+        siblingNodes = new Set();
+        var firstMerge = highlightPath[0]; // closest merge
+        var siblingChild = firstMerge.child === 'left' ? firstMerge.node.right : firstMerge.node.left;
+        function collectNodes(n) {
+          siblingNodes.add(n);
+          if (!n.leaf) { collectNodes(n.left); collectNodes(n.right); }
+        }
+        collectNodes(siblingChild);
+      }
+    }
+  }
+
+  // Draw branches recursively
+  function drawBranches(node, highlight) {
+    if (node.leaf) return;
+    var r = node.radius * maxR;
+    var lAngle = node.left.angle;
+    var rAngle = node.right.angle;
+    var a1 = Math.min(lAngle, rAngle);
+    var a2 = Math.max(lAngle, rAngle);
+
+    var isHighlight = false;
+    var isSibling = false;
+    if (highlightPath) {
+      for (var p = 0; p < highlightPath.length; p++) {
+        if (highlightPath[p].node === node) { isHighlight = true; break; }
+      }
+    }
+    if (siblingNodes && siblingNodes.has(node)) isSibling = true;
+
+    var color = isHighlight ? branchColor(node, 0.9) : isSibling ? branchColor(node, 0.5) : branchColor(node, 0.25);
+    var lw = isHighlight ? 2.5 : isSibling ? 1.5 : 1;
+
+    // Arc
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, a1, a2);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    ctx.stroke();
+
+    // Radial lines to children
+    function radialLine(child) {
+      var childR = child.radius * maxR;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(child.angle) * r, cy + Math.sin(child.angle) * r);
+      ctx.lineTo(cx + Math.cos(child.angle) * childR, cy + Math.sin(child.angle) * childR);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    radialLine(node.left);
+    radialLine(node.right);
+
+    drawBranches(node.left, isHighlight);
+    drawBranches(node.right, isHighlight);
+  }
+
+  drawBranches(tree, false);
+
+  // Draw leaf dots and labels
+  for (var i = 0; i < leafPositions.length; i++) {
+    var lp = leafPositions[i];
+    var isHovered = i === hoveredLeaf;
+    var isSelected = selectedArtist && lp.artist.name === selectedArtist.name;
+    var isRelated = siblingNodes && siblingNodes.has(lp.node);
+    var dotR = isHovered ? 5 : isSelected ? 4.5 : isRelated ? 3.5 : 3;
+
+    // Dot color from artist profile
+    var avg = lp.artist.vector;
+    var maxVal = 0, maxDimIdx = 0;
+    for (var d = 0; d < SHOW_DIMS.length; d++) {
+      var idx = CLS_KEYS.indexOf(SHOW_DIMS[d].key);
+      if (idx >= 0 && avg[idx] > maxVal) { maxVal = avg[idx]; maxDimIdx = d; }
+    }
+    var dc = SHOW_DIMS[maxDimIdx].color;
+
+    ctx.beginPath();
+    ctx.arc(lp.x, lp.y, dotR, 0, Math.PI * 2);
+    ctx.fillStyle = isSelected
+      ? 'rgba(' + dc[0] + ',' + dc[1] + ',' + dc[2] + ',1)'
+      : isRelated
+      ? 'rgba(' + dc[0] + ',' + dc[1] + ',' + dc[2] + ',0.85)'
+      : 'rgba(' + dc[0] + ',' + dc[1] + ',' + dc[2] + ',0.7)';
+    ctx.fill();
+
+    if (isSelected || isHovered || isRelated) {
+      ctx.beginPath();
+      ctx.arc(lp.x, lp.y, dotR + 3, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(' + dc[0] + ',' + dc[1] + ',' + dc[2] + ',' + (isSelected || isHovered ? 0.4 : 0.2) + ')';
+      ctx.lineWidth = isSelected || isHovered ? 1.5 : 1;
+      ctx.stroke();
+    }
+
+    // Label
+    var labelR = maxR + 10;
+    var lx = cx + Math.cos(lp.node.angle) * labelR;
+    var ly = cy + Math.sin(lp.node.angle) * labelR;
+    var angle = lp.node.angle;
+    var flip = angle > Math.PI / 2 || angle < -Math.PI / 2;
+
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(flip ? angle + Math.PI : angle);
+    ctx.textAlign = flip ? 'right' : 'left';
+    ctx.textBaseline = 'middle';
+    var labelActive = isHovered || isSelected || isRelated;
+    ctx.font = (isHovered || isSelected ? '500 ' : isRelated ? '400 ' : '400 ') + '10px system-ui';
+    ctx.fillStyle = isHovered || isSelected ? '#e8e6e3' : isRelated ? 'rgba(255,255,255,0.6)' : 'rgba(255,255,255,0.35)';
+    ctx.fillText(truncate(lp.artist.name, 22), 0, 0);
+
+    // Track count
+    ctx.font = '9px system-ui';
+    ctx.fillStyle = labelActive ? '#6e6d6a' : 'rgba(255,255,255,0.15)';
+    ctx.fillText(' (' + lp.artist.count + ')', ctx.measureText(truncate(lp.artist.name, 22)).width + 2, 0);
+    ctx.restore();
+  }
+}
+
+function truncate(s, max) {
+  return s.length > max ? s.substring(0, max - 1) + '\u2026' : s;
+}
+
+// ── Interaction ──
+var tooltip = document.getElementById('tooltip');
+
+function hitLeaf(mx, my) {
+  for (var i = 0; i < leafPositions.length; i++) {
+    var lp = leafPositions[i];
+    var dx = mx - lp.x, dy = my - lp.y;
+    if (dx * dx + dy * dy < 400) return i; // 20px radius
+  }
+  return -1;
+}
+
+canvas.addEventListener('mousemove', function(e) {
+  var rect = canvas.getBoundingClientRect();
+  var mx = e.clientX - rect.left;
+  var my = e.clientY - rect.top;
+  var hit = hitLeaf(mx, my);
+
+  if (hit !== hoveredLeaf) {
+    hoveredLeaf = hit;
+    if (hit >= 0) {
+      canvas.style.cursor = 'pointer';
+      showTooltip(leafPositions[hit], e.clientX, e.clientY);
+    } else {
+      canvas.style.cursor = 'default';
+      tooltip.classList.remove('visible');
+    }
+    drawTree();
+  } else if (hit >= 0) {
+    tooltip.style.left = (e.clientX + 14) + 'px';
+    tooltip.style.top = (e.clientY - 10) + 'px';
+  }
+});
+
+canvas.addEventListener('mouseleave', function() {
+  hoveredLeaf = -1;
+  tooltip.classList.remove('visible');
+  drawTree();
+});
+
+canvas.addEventListener('click', function(e) {
+  var rect = canvas.getBoundingClientRect();
+  var hit = hitLeaf(e.clientX - rect.left, e.clientY - rect.top);
+  if (hit >= 0) selectArtist(leafPositions[hit].artist);
+  else closePanel();
+});
+
+function showTooltip(lp, sx, sy) {
+  document.getElementById('tt-name').textContent = lp.artist.name;
+  document.getElementById('tt-count').textContent = lp.artist.count + ' tracks';
+
+  var barsHtml = '';
+  var sorted = SHOW_DIMS.map(function(d, i) {
+    var idx = CLS_KEYS.indexOf(d.key);
+    return { dim: d, val: lp.artist.vector[idx] || 0 };
+  }).sort(function(a, b) { return b.val - a.val; }).slice(0, 6);
+
+  for (var i = 0; i < sorted.length; i++) {
+    var s = sorted[i];
+    var c = s.dim.color;
+    barsHtml += '<div class="tt-bar-row">' +
+      '<span class="tt-bar-label">' + s.dim.label + '</span>' +
+      '<div class="tt-bar"><div class="tt-bar-fill" style="width:' + (s.val * 100).toFixed(0) + '%;background:rgb(' + c.join(',') + ')"></div></div>' +
+      '<span class="tt-bar-val">' + (s.val * 100).toFixed(0) + '%</span>' +
+    '</div>';
+  }
+  document.getElementById('tt-bars').innerHTML = barsHtml;
+
+  tooltip.style.left = (sx + 14) + 'px';
+  tooltip.style.top = (sy - 10) + 'px';
+  tooltip.classList.add('visible');
+}
+
+// ── Find related artists from tree (sibling cluster) ──
+function findRelated(artistName, count) {
+  var leafIdx = -1;
+  for (var i = 0; i < artists.length; i++) {
+    if (artists[i].name === artistName) { leafIdx = i; break; }
+  }
+  if (leafIdx < 0) return [];
+
+  // Walk up from leaf, collecting sibling leaves at each level
+  var related = [];
+  var path = getPathToLeaf(tree, leafIdx);
+  for (var p = 0; p < path.length && related.length < count; p++) {
+    var siblingChild = path[p].child === 'left' ? path[p].node.right : path[p].node.left;
+    var siblings = [];
+    function collectLeaves(n) {
+      if (n.leaf) siblings.push(n.artist);
+      else { collectLeaves(n.left); collectLeaves(n.right); }
+    }
+    collectLeaves(siblingChild);
+    // Sort siblings by distance to target
+    var targetVec = artists[leafIdx].vector;
+    siblings.sort(function(a, b) {
+      return euclidean(a.vector, targetVec) - euclidean(b.vector, targetVec);
+    });
+    for (var s = 0; s < siblings.length && related.length < count; s++) {
+      if (siblings[s].name !== artistName) related.push(siblings[s]);
+    }
+  }
+  return related;
+}
+
+// ── Detail panel ──
+function selectArtist(artist) {
+  selectedArtist = artist;
+  playlist = artist.tracks.slice();
+  currentIndex = -1;
+
+  document.getElementById('dp-name').textContent = artist.name;
+  document.getElementById('dp-count').textContent = artist.count + ' tracks';
+
+  renderDetailTracks();
+  document.getElementById('detail-panel').classList.add('open');
+  tooltip.classList.remove('visible');
+  drawTree();
+}
+
+function closePanel() {
+  selectedArtist = null;
+  document.getElementById('detail-panel').classList.remove('open');
+  drawTree();
+}
+
+document.getElementById('dp-close').addEventListener('click', function(e) {
+  e.stopPropagation();
+  closePanel();
+});
+
+function renderDetailTracks() {
+  var el = document.getElementById('dp-tracks');
+  var html = '';
+
+  // Related artists section
+  var related = findRelated(selectedArtist.name, 5);
+  if (related.length) {
+    html += '<div style="padding:10px 20px 6px;font-size:10px;color:#6e6d6a;text-transform:uppercase;letter-spacing:0.5px">Related artists</div>';
+    for (var r = 0; r < related.length; r++) {
+      var ra = related[r];
+      var maxVal = 0, maxDimIdx = 0;
+      for (var d = 0; d < SHOW_DIMS.length; d++) {
+        var idx = CLS_KEYS.indexOf(SHOW_DIMS[d].key);
+        if (idx >= 0 && ra.vector[idx] > maxVal) { maxVal = ra.vector[idx]; maxDimIdx = d; }
+      }
+      var rc = SHOW_DIMS[maxDimIdx].color;
+      html += '<div class="dp-track dp-related" data-artist="' + esc(ra.name) + '">' +
+        '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:rgb(' + rc.join(',') + ');flex-shrink:0"></span>' +
+        '<div class="dp-track-info">' +
+          '<div class="dp-track-title">' + esc(ra.name) + '</div>' +
+          '<div class="dp-track-meta">' + ra.count + ' tracks</div>' +
+        '</div>' +
+      '</div>';
+    }
+    html += '<div style="height:1px;background:#1e1e22;margin:6px 0"></div>';
+  }
+
+  // Group tracks by album
+  var albums = {};
+  var albumOrder = [];
+  for (var i = 0; i < playlist.length; i++) {
+    var album = playlist[i].album || 'Unknown';
+    if (!albums[album]) { albums[album] = []; albumOrder.push(album); }
+    albums[album].push({ track: playlist[i], idx: i });
+  }
+
+  for (var a = 0; a < albumOrder.length; a++) {
+    var albumName = albumOrder[a];
+    var tracks = albums[albumName];
+    html += '<div style="padding:8px 20px 4px;font-size:10px;color:#5a5a58;font-style:italic">' + esc(albumName) + '</div>';
+    for (var t = 0; t < tracks.length; t++) {
+      var tr = tracks[t];
+      html += '<div class="dp-track' + (tr.idx === currentIndex ? ' playing' : '') + '" data-idx="' + tr.idx + '">' +
+        '<span class="dp-track-num">' + (tr.idx + 1) + '</span>' +
+        '<div class="dp-track-info">' +
+          '<div class="dp-track-title">' + esc(tr.track.title) + '</div>' +
+        '</div>' +
+      '</div>';
+    }
+  }
+
+  el.innerHTML = html;
+
+  // Click handlers for tracks
+  el.querySelectorAll('.dp-track:not(.dp-related)').forEach(function(row) {
+    row.addEventListener('click', function() {
+      playIndex(parseInt(row.dataset.idx));
+    });
+  });
+
+  // Click handlers for related artists
+  el.querySelectorAll('.dp-related').forEach(function(row) {
+    row.addEventListener('click', function() {
+      var name = row.dataset.artist;
+      for (var i = 0; i < artists.length; i++) {
+        if (artists[i].name === name) { selectArtist(artists[i]); break; }
+      }
+    });
+  });
+}
+
+// ── Audio ──
+var audio = new Audio();
+audio.addEventListener('ended', function() { playIndex(currentIndex + 1); });
+var seeking = false;
+var seekBar = document.getElementById('seek-bar');
+seekBar.addEventListener('mousedown', function() { seeking = true; });
+seekBar.addEventListener('touchstart', function() { seeking = true; });
+seekBar.addEventListener('change', function() {
+  if (audio.duration) audio.currentTime = (seekBar.value / 100) * audio.duration;
+  seeking = false;
+});
+audio.addEventListener('timeupdate', function() {
+  var el = document.getElementById('player-time');
+  if (!audio.duration) { el.textContent = ''; return; }
+  if (!seeking) seekBar.value = (audio.currentTime / audio.duration) * 100;
+  el.textContent = fmtTime(audio.currentTime) + ' / ' + fmtTime(audio.duration);
+});
+audio.addEventListener('play', updatePlayIcon);
+audio.addEventListener('pause', updatePlayIcon);
+
+function fmtTime(s) { return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); }
+function updatePlayIcon() {
+  document.getElementById('play-icon').innerHTML = audio.paused
+    ? '<path d="M8 5v14l11-7z"/>'
+    : '<path d="M6 19h4V5H6zm8-14v14h4V5z"/>';
+}
+
+function playIndex(idx) {
+  if (!playlist.length) return;
+  if (idx < 0) idx = 0;
+  if (idx >= playlist.length) { audio.pause(); return; }
+  currentIndex = idx;
+  var t = playlist[idx];
+  audio.src = '/music/' + encodeURI(t.file.replace(/.*\/music\//, ''));
+  audio.play();
+  document.getElementById('player-info').innerHTML =
+    '<div class="player-track-title">' + esc(t.title) + '</div>' +
+    '<div class="player-track-meta">' + esc(t.artist) + ' &middot; ' + esc(t.album) + '</div>';
+  renderDetailTracks();
+}
+
+document.getElementById('play-btn').addEventListener('click', function() {
+  if (!audio.src && playlist.length) { playIndex(0); return; }
+  if (!audio.src) return;
+  audio.paused ? audio.play() : audio.pause();
+});
+document.getElementById('prev-btn').addEventListener('click', function() {
+  if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+  playIndex(currentIndex - 1);
+});
+document.getElementById('next-btn').addEventListener('click', function() { playIndex(currentIndex + 1); });
+
+function esc(s) { var d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+
+// ── Init ──
+async function init() {
+  try {
+    var res = await fetch('/api/tracks');
+    var data = await res.json();
+    allTracks = Array.isArray(data) ? data : (data.tracks || []);
+    document.getElementById('status').textContent = 'Clustering ' + allTracks.length + ' tracks...';
+
+    buildArtists();
+
+    var merges = cluster(artists);
+    tree = buildTree(merges, artists.length);
+
+    document.getElementById('status').textContent = artists.length + ' artists / ' + allTracks.length + ' tracks';
+    resizeCanvas();
+  } catch (e) {
+    document.getElementById('status').textContent = 'Failed to load';
+  }
+}
+
+window.addEventListener('resize', resizeCanvas);
+init();
+</script>
+</body>
+</html>

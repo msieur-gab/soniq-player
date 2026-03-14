@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Soniq Lab — Sonic Spiral</title>
+<style>
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #0a0a0f; color: #e8e6e3;
+    height: 100vh; overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: 9999;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    background-repeat: repeat; background-size: 256px 256px; opacity: 0.4;
+  }
+
+  .top-bar {
+    display: flex; align-items: center; gap: 16px;
+    padding: 16px 24px; border-bottom: 1px solid #1e1e22;
+    position: relative; z-index: 10;
+  }
+  .top-bar a { color: #6e6d6a; text-decoration: none; font-size: 13px; transition: color 0.2s; }
+  .top-bar a:hover { color: #e8e6e3; }
+  .top-bar h1 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; font-size: 20px; flex: 1; }
+  .top-bar .status { font-size: 12px; color: #6e6d6a; }
+
+  canvas { display: block; cursor: crosshair; }
+
+  .player-bar {
+    display: flex; align-items: center; gap: 12px;
+    height: 56px; padding: 0 24px;
+    border-top: 1px solid #1e1e22; background: #141416;
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 100;
+  }
+  .player-btn {
+    background: none; border: none; cursor: pointer;
+    color: #888; padding: 4px; transition: color 0.15s;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+  .player-btn:hover { color: #e8e6e3; }
+  .player-btn svg { width: 20px; height: 20px; fill: currentColor; }
+  .player-btn.play-btn svg { width: 24px; height: 24px; }
+  .player-track-info { min-width: 0; max-width: 240px; }
+  .player-track-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .player-track-meta { font-size: 11px; color: #5a5a58; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .player-seek {
+    flex: 1; -webkit-appearance: none; appearance: none;
+    height: 3px; background: #2a2a2e; border-radius: 2px; outline: none; cursor: pointer;
+  }
+  .player-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; border-radius: 50%; background: #c4704b; cursor: pointer; }
+  .player-time { font-size: 11px; color: #5a5a58; font-variant-numeric: tabular-nums; min-width: 80px; text-align: right; flex-shrink: 0; }
+  .player-idle { font-size: 12px; color: #4a4a4a; }
+
+  .tooltip {
+    position: fixed; z-index: 200;
+    background: rgba(14, 14, 16, 0.94);
+    border: 1px solid #2a2a2e;
+    border-radius: 8px;
+    padding: 12px 14px;
+    pointer-events: none;
+    opacity: 0; transition: opacity 0.15s;
+    max-width: 260px;
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  }
+  .tooltip.show { opacity: 1; }
+  .tooltip-title { font-size: 13px; color: #e8e6e3; margin-bottom: 2px; }
+  .tooltip-meta { font-size: 11px; color: #6e6d6a; margin-bottom: 8px; }
+  .tooltip-bar-row { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+  .tooltip-bar-label { font-size: 9px; color: #6e6d6a; width: 72px; text-align: right; text-transform: lowercase; }
+  .tooltip-bar-track { flex: 1; height: 3px; background: #1e1e22; border-radius: 2px; overflow: hidden; }
+  .tooltip-bar-fill { height: 100%; border-radius: 2px; }
+  .tooltip-bar-val { font-size: 9px; color: #5a5a58; width: 26px; font-variant-numeric: tabular-nums; }
+
+  .progress-strip {
+    position: fixed; bottom: 56px; left: 0; right: 0;
+    height: 3px; background: #1a1a1e; z-index: 100;
+    cursor: pointer;
+  }
+  .progress-fill {
+    height: 100%; width: 0; transition: width 0.3s;
+  }
+
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <a href="index.html">&larr; Prototypes</a>
+  <h1>Sonic Spiral</h1>
+  <span class="status" id="status">Loading...</span>
+</div>
+
+<canvas id="canvas"></canvas>
+
+<div class="progress-strip" id="progress-strip">
+  <div class="progress-fill" id="progress-fill"></div>
+</div>
+
+<div class="player-bar">
+  <button class="player-btn" id="prev-btn">
+    <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+  </button>
+  <button class="player-btn play-btn" id="play-btn">
+    <svg viewBox="0 0 24 24" id="play-icon"><path d="M8 5v14l11-7z"/></svg>
+  </button>
+  <button class="player-btn" id="next-btn">
+    <svg viewBox="0 0 24 24"><path d="M16 18h2V6h-2zM6 18l8.5-6L6 6z"/></svg>
+  </button>
+  <div class="player-track-info" id="player-info">
+    <span class="player-idle">Click a track on the spiral</span>
+  </div>
+  <input type="range" class="player-seek" id="seek-bar" min="0" max="1000" value="0">
+  <span class="player-time" id="player-time"></span>
+</div>
+
+<div class="tooltip" id="tooltip">
+  <div class="tooltip-title" id="tt-title"></div>
+  <div class="tooltip-meta" id="tt-meta"></div>
+  <div id="tt-bars"></div>
+</div>
+
+<script>
+(function () {
+'use strict';
+
+/* ── emotion colors ──────────────────────────────────── */
+var ECOLORS = {
+  energetic:      [196,112, 75],
+  hypnotic:       [139,107,155],
+  contemplative:  [107,123,165],
+  happy:          [196,176, 75],
+  relaxed:        [107,155,123],
+  somber:         [ 90,104,136],
+  aggressive:     [185, 80, 80],
+  acoustic:       [155,140,107],
+  danceable:      [210,120, 90],
+  instrumental:   [115,150,175],
+  radiant:        [210,185,120],
+  warm:           [175,140,105],
+  still:          [ 80, 90,110],
+  sad:            [ 95,100,130]
+};
+var EKEYS = Object.keys(ECOLORS);
+
+/* CLS keys used for distance computation */
+var DIST_KEYS = [
+  'happy','sad','relaxed','aggressive','acoustic','danceable',
+  'instrumental','energetic','still','hypnotic','contemplative',
+  'radiant','somber','warm'
+];
+
+/* ── elements ────────────────────────────────────────── */
+var cv   = document.getElementById('canvas');
+var ctx  = cv.getContext('2d');
+var $status    = document.getElementById('status');
+var $playBtn   = document.getElementById('play-btn');
+var $prevBtn   = document.getElementById('prev-btn');
+var $nextBtn   = document.getElementById('next-btn');
+var $playerInfo = document.getElementById('player-info');
+var $seekBar   = document.getElementById('seek-bar');
+var $playerTime = document.getElementById('player-time');
+var $playIcon  = document.getElementById('play-icon');
+var $tooltip   = document.getElementById('tooltip');
+var $ttTitle   = document.getElementById('tt-title');
+var $ttMeta    = document.getElementById('tt-meta');
+var $ttBars    = document.getElementById('tt-bars');
+var $progStrip = document.getElementById('progress-strip');
+var $progFill  = document.getElementById('progress-fill');
+
+/* ── state ───────────────────────────────────────────── */
+var W, H, dpr;
+var TOP_BAR_H = 57;
+var PLAYER_H  = 59; /* 56 bar + 3 progress strip */
+var allTracks = [];
+var ordered   = []; /* tracks in similarity order */
+var spiralPts = []; /* { x, y, color, track, index } in canvas coords */
+var currentIndex = -1;
+var hoverIndex   = -1;
+
+/* pan / zoom */
+var viewX = 0, viewY = 0, viewScale = 1;
+var dragging = false, dragStartX = 0, dragStartY = 0, dragViewX = 0, dragViewY = 0;
+var dragMoved = false;
+
+/* offscreen cache */
+var offscreen = null;
+var offCtx    = null;
+var dirty     = true;
+
+/* audio */
+var audio   = new Audio();
+var seeking = false;
+
+/* ── helpers ─────────────────────────────────────────── */
+function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+function fmtTime(s) {
+  if (!s || !isFinite(s)) return '0:00';
+  return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+}
+function esc(s) { var d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+
+function trackColor(t) {
+  var r = 0, g = 0, b = 0, total = 0;
+  for (var i = 0; i < EKEYS.length; i++) {
+    var k = EKEYS[i];
+    var v = t[k] || 0;
+    if (v > 0.05) {
+      var c = ECOLORS[k];
+      r += c[0] * v; g += c[1] * v; b += c[2] * v;
+      total += v;
+    }
+  }
+  if (total < 0.01) return [140, 130, 120];
+  return [r / total, g / total, b / total];
+}
+
+function topEmotions(t, n) {
+  var arr = [];
+  for (var i = 0; i < EKEYS.length; i++) {
+    var v = t[EKEYS[i]] || 0;
+    if (v > 0.01) arr.push({ key: EKEYS[i], val: v });
+  }
+  arr.sort(function (a, b) { return b.val - a.val; });
+  return arr.slice(0, n);
+}
+
+/* ── resize ──────────────────────────────────────────── */
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight - TOP_BAR_H - PLAYER_H;
+  cv.style.width  = W + 'px';
+  cv.style.height = H + 'px';
+  cv.width  = W * dpr;
+  cv.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  if (ordered.length) {
+    buildSpiral();
+    dirty = true;
+  }
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ── nearest-neighbor ordering ───────────────────────── */
+function distVec(t) {
+  var v = new Float32Array(DIST_KEYS.length);
+  for (var i = 0; i < DIST_KEYS.length; i++) v[i] = t[DIST_KEYS[i]] || 0;
+  return v;
+}
+
+function eucDist(a, b) {
+  var sum = 0;
+  for (var i = 0; i < a.length; i++) { var d = a[i] - b[i]; sum += d * d; }
+  return sum; /* squared is fine for comparison */
+}
+
+function orderBySimilarity(tracks) {
+  var n = tracks.length;
+  var vecs = new Array(n);
+  for (var i = 0; i < n; i++) vecs[i] = distVec(tracks[i]);
+
+  /* find starting track: highest energetic value */
+  var startIdx = 0, bestE = -1;
+  for (var i = 0; i < n; i++) {
+    var e = tracks[i].energetic || 0;
+    if (e > bestE) { bestE = e; startIdx = i; }
+  }
+
+  var visited = new Uint8Array(n);
+  var result = new Array(n);
+  var curIdx = startIdx;
+
+  for (var step = 0; step < n; step++) {
+    result[step] = tracks[curIdx];
+    visited[curIdx] = 1;
+
+    if (step === n - 1) break;
+
+    /* find nearest unvisited */
+    var bestD = Infinity, bestJ = -1;
+    var curVec = vecs[curIdx];
+    for (var j = 0; j < n; j++) {
+      if (visited[j]) continue;
+      var d = eucDist(curVec, vecs[j]);
+      if (d < bestD) { bestD = d; bestJ = j; }
+    }
+    curIdx = bestJ;
+  }
+
+  return result;
+}
+
+/* ── spiral layout ───────────────────────────────────── */
+function buildSpiral() {
+  var n = ordered.length;
+  if (!n) return;
+
+  var cw = W, ch = H;
+  var cx = cw / 2, cy = ch / 2;
+
+  var totalTurns = Math.ceil(Math.sqrt(n / 8));
+  var maxRadius = Math.min(cw, ch) * 0.44;
+  var b = maxRadius / (totalTurns * 2 * Math.PI);
+  var a = b * 0.5;
+
+  spiralPts = new Array(n);
+  for (var i = 0; i < n; i++) {
+    var theta = (i / n) * totalTurns * 2 * Math.PI;
+    var r = a + b * theta;
+    var x = cx + r * Math.cos(theta);
+    var y = cy + r * Math.sin(theta);
+    var col = trackColor(ordered[i]);
+    spiralPts[i] = {
+      x: x, y: y,
+      color: col,
+      track: ordered[i],
+      index: i
+    };
+  }
+}
+
+/* ── offscreen render ────────────────────────────────── */
+function renderOffscreen() {
+  if (!offscreen) {
+    offscreen = document.createElement('canvas');
+    offCtx = offscreen.getContext('2d');
+  }
+  offscreen.width  = cv.width;
+  offscreen.height = cv.height;
+  offCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  var n = spiralPts.length;
+  if (!n) return;
+
+  var cx = W / 2, cy = H / 2;
+
+  /* apply view transform */
+  offCtx.save();
+  offCtx.translate(cx + viewX, cy + viewY);
+  offCtx.scale(viewScale, viewScale);
+  offCtx.translate(-cx, -cy);
+
+  /* spiral path */
+  offCtx.beginPath();
+  offCtx.moveTo(spiralPts[0].x, spiralPts[0].y);
+  for (var i = 1; i < n; i++) {
+    var p = spiralPts[i];
+    var prev = spiralPts[i - 1];
+    /* color the line segment */
+    offCtx.strokeStyle = 'rgba(' +
+      Math.round((prev.color[0] + p.color[0]) / 2) + ',' +
+      Math.round((prev.color[1] + p.color[1]) / 2) + ',' +
+      Math.round((prev.color[2] + p.color[2]) / 2) + ',0.15)';
+    offCtx.lineWidth = 1.5;
+    offCtx.beginPath();
+    offCtx.moveTo(prev.x, prev.y);
+    offCtx.lineTo(p.x, p.y);
+    offCtx.stroke();
+  }
+
+  /* artist arm connections */
+  /* For tracks on adjacent spiral arms with same artist, draw faint radial line */
+  var totalTurns = Math.ceil(Math.sqrt(n / 8));
+  var tracksPerTurn = n / totalTurns;
+  for (var i = 0; i < n; i++) {
+    var armNeighbor = Math.round(i + tracksPerTurn);
+    if (armNeighbor < n) {
+      if (spiralPts[i].track.artist === spiralPts[armNeighbor].track.artist) {
+        offCtx.beginPath();
+        offCtx.moveTo(spiralPts[i].x, spiralPts[i].y);
+        offCtx.lineTo(spiralPts[armNeighbor].x, spiralPts[armNeighbor].y);
+        offCtx.strokeStyle = 'rgba(196,112,75,0.04)';
+        offCtx.lineWidth = 0.5;
+        offCtx.stroke();
+      }
+    }
+  }
+
+  /* track dots */
+  for (var i = 0; i < n; i++) {
+    var p = spiralPts[i];
+    var c = p.color;
+    offCtx.beginPath();
+    offCtx.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
+    offCtx.fillStyle = 'rgba(' + Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]) + ',0.5)';
+    offCtx.fill();
+  }
+
+  /* orientation labels: every ~100th track */
+  if (viewScale > 0.7) {
+    offCtx.font = '8px system-ui';
+    offCtx.textAlign = 'left';
+    for (var i = 0; i < n; i += 100) {
+      var p = spiralPts[i];
+      offCtx.fillStyle = 'rgba(110,109,106,0.2)';
+      offCtx.fillText(p.track.artist, p.x + 6, p.y + 3);
+    }
+  }
+
+  /* center label */
+  offCtx.font = '9px system-ui';
+  offCtx.textAlign = 'center';
+  offCtx.fillStyle = 'rgba(110,109,106,0.15)';
+  if (n > 0) {
+    offCtx.fillText('start', spiralPts[0].x, spiralPts[0].y - 10);
+    offCtx.fillText('end', spiralPts[n - 1].x, spiralPts[n - 1].y + 14);
+  }
+
+  offCtx.restore();
+}
+
+/* ── main render ─────────────────────────────────────── */
+var lastRenderTime = 0;
+
+function render(now) {
+  requestAnimationFrame(render);
+
+  var n = spiralPts.length;
+  if (!n) return;
+
+  /* skip frames when nothing changes (unless playing — pulse needs continuous updates) */
+  var isPlaying = currentIndex >= 0 && !audio.paused;
+  if (!dirty && !isPlaying && hoverIndex < 0 && now - lastRenderTime > 100) return;
+  lastRenderTime = now;
+
+  /* only re-render offscreen if dirty */
+  if (dirty) {
+    renderOffscreen();
+    dirty = false;
+  }
+
+  /* clear and draw background */
+  ctx.clearRect(0, 0, W, H);
+
+  /* radial gradient background */
+  var cx = W / 2, cy = H / 2;
+  var bgGrad = ctx.createRadialGradient(cx + viewX, cy + viewY, 0, cx + viewX, cy + viewY, Math.max(W, H) * 0.6);
+  bgGrad.addColorStop(0, '#121215');
+  bgGrad.addColorStop(1, '#0a0a0f');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  /* blit offscreen */
+  ctx.drawImage(offscreen, 0, 0, cv.width, cv.height, 0, 0, W, H);
+
+  /* ── dynamic overlays ─────────────────────────────── */
+  ctx.save();
+  ctx.translate(cx + viewX, cy + viewY);
+  ctx.scale(viewScale, viewScale);
+  ctx.translate(-cx, -cy);
+
+  var pulseTime = now || 0;
+
+  /* lit zone around playing track */
+  if (currentIndex >= 0) {
+    var zoneStart = Math.max(0, currentIndex - 30);
+    var zoneEnd   = Math.min(n - 1, currentIndex + 30);
+
+    for (var i = zoneStart; i <= zoneEnd; i++) {
+      var p = spiralPts[i];
+      var c = p.color;
+      var proximity = 1 - Math.abs(i - currentIndex) / 31;
+      var alpha = 0.3 + proximity * 0.5;
+      var radius = 2.5 + proximity * 1.5;
+
+      if (i === currentIndex) {
+        /* pulsing playing dot */
+        var pulse = Math.sin(pulseTime * 0.003) * 0.5 + 0.5;
+        radius = 4 + pulse * 2;
+        alpha = 0.8 + pulse * 0.2;
+
+        /* glow halo */
+        var glowR = 12 + pulse * 8;
+        var glow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, glowR);
+        glow.addColorStop(0, 'rgba(' + Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]) + ',' + (0.25 + pulse * 0.15) + ')');
+        glow.addColorStop(1, 'rgba(' + Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]) + ',0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, glowR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(' + Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]) + ',' + alpha + ')';
+      ctx.fill();
+    }
+
+    /* playing track label */
+    var pp = spiralPts[currentIndex];
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.8)';
+    ctx.shadowBlur = 6;
+    ctx.font = '11px system-ui';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(232,230,227,0.9)';
+    ctx.fillText(pp.track.title, pp.x + 10, pp.y - 4);
+    ctx.font = '9px system-ui';
+    ctx.fillStyle = 'rgba(110,109,106,0.7)';
+    ctx.fillText(pp.track.artist, pp.x + 10, pp.y + 9);
+    ctx.restore();
+  }
+
+  /* hovered track highlight */
+  if (hoverIndex >= 0 && hoverIndex !== currentIndex) {
+    var hp = spiralPts[hoverIndex];
+    var hc = hp.color;
+
+    ctx.beginPath();
+    ctx.arc(hp.x, hp.y, 4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(' + Math.round(hc[0]) + ',' + Math.round(hc[1]) + ',' + Math.round(hc[2]) + ',0.8)';
+    ctx.fill();
+
+    /* hover label */
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.8)';
+    ctx.shadowBlur = 6;
+    ctx.font = '11px system-ui';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(232,230,227,0.8)';
+    ctx.fillText(hp.track.title, hp.x + 10, hp.y - 4);
+    ctx.font = '9px system-ui';
+    ctx.fillStyle = 'rgba(110,109,106,0.6)';
+    ctx.fillText(hp.track.artist, hp.x + 10, hp.y + 9);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+/* ── screen <-> spiral coordinate conversion ─────────── */
+function screenToSpiral(sx, sy) {
+  var cx = W / 2, cy = H / 2;
+  var x = (sx - cx - viewX) / viewScale + cx;
+  var y = (sy - cy - viewY) / viewScale + cy;
+  return { x: x, y: y };
+}
+
+/* ── hit test: find spiral point near screen coords ──── */
+function hitTest(sx, sy) {
+  var sp = screenToSpiral(sx, sy);
+  var hitR = 15 / viewScale;
+  var hitR2 = hitR * hitR;
+  var bestD = hitR2, bestIdx = -1;
+  for (var i = 0; i < spiralPts.length; i++) {
+    var p = spiralPts[i];
+    var dx = p.x - sp.x, dy = p.y - sp.y;
+    var d2 = dx * dx + dy * dy;
+    if (d2 < bestD) { bestD = d2; bestIdx = i; }
+  }
+  return bestIdx;
+}
+
+/* ── mouse / touch interactions ──────────────────────── */
+cv.addEventListener('mousedown', function (e) {
+  dragging = true;
+  dragMoved = false;
+  dragStartX = e.clientX;
+  dragStartY = e.clientY;
+  dragViewX = viewX;
+  dragViewY = viewY;
+  cv.style.cursor = 'grabbing';
+});
+
+window.addEventListener('mousemove', function (e) {
+  if (dragging) {
+    var dx = e.clientX - dragStartX;
+    var dy = e.clientY - dragStartY;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragMoved = true;
+    viewX = dragViewX + dx;
+    viewY = dragViewY + dy;
+    dirty = true;
+    hideTooltip();
+    return;
+  }
+
+  /* hover detection */
+  var rect = cv.getBoundingClientRect();
+  var sx = e.clientX - rect.left;
+  var sy = e.clientY - rect.top;
+  var idx = hitTest(sx, sy);
+
+  if (idx !== hoverIndex) {
+    hoverIndex = idx;
+    if (idx >= 0) {
+      showTooltip(spiralPts[idx].track, e.clientX, e.clientY);
+    } else {
+      hideTooltip();
+    }
+  } else if (idx >= 0) {
+    positionTooltip(e.clientX, e.clientY);
+  }
+});
+
+window.addEventListener('mouseup', function (e) {
+  if (dragging && !dragMoved) {
+    /* click on a track dot */
+    var rect = cv.getBoundingClientRect();
+    var sx = e.clientX - rect.left;
+    var sy = e.clientY - rect.top;
+    var idx = hitTest(sx, sy);
+    if (idx >= 0) {
+      playIndex(idx);
+    }
+  }
+  dragging = false;
+  cv.style.cursor = 'crosshair';
+});
+
+/* zoom */
+cv.addEventListener('wheel', function (e) {
+  e.preventDefault();
+
+  var rect = cv.getBoundingClientRect();
+  var mx = e.clientX - rect.left;
+  var my = e.clientY - rect.top;
+
+  var oldScale = viewScale;
+  var factor = e.deltaY > 0 ? 0.92 : 1.08;
+  viewScale = clamp(viewScale * factor, 0.5, 3);
+
+  /* zoom centered on cursor: keep the point under cursor fixed */
+  var cx = W / 2, cy = H / 2;
+  var ratio = viewScale / oldScale;
+  viewX = mx - ratio * (mx - cx - viewX) - cx;
+  viewY = my - ratio * (my - cy - viewY) - cy;
+
+  dirty = true;
+}, { passive: false });
+
+/* touch support for mobile drag/pinch */
+var touches = {};
+var lastPinchDist = 0;
+
+cv.addEventListener('touchstart', function (e) {
+  e.preventDefault();
+  for (var i = 0; i < e.changedTouches.length; i++) {
+    var t = e.changedTouches[i];
+    touches[t.identifier] = { x: t.clientX, y: t.clientY };
+  }
+  if (Object.keys(touches).length === 1) {
+    dragging = true;
+    dragMoved = false;
+    var t0 = e.changedTouches[0];
+    dragStartX = t0.clientX;
+    dragStartY = t0.clientY;
+    dragViewX = viewX;
+    dragViewY = viewY;
+  }
+  if (Object.keys(touches).length === 2) {
+    var ids = Object.keys(touches);
+    var t0 = touches[ids[0]], t1 = touches[ids[1]];
+    lastPinchDist = Math.sqrt(Math.pow(t1.x - t0.x, 2) + Math.pow(t1.y - t0.y, 2));
+  }
+}, { passive: false });
+
+cv.addEventListener('touchmove', function (e) {
+  e.preventDefault();
+  for (var i = 0; i < e.changedTouches.length; i++) {
+    var t = e.changedTouches[i];
+    touches[t.identifier] = { x: t.clientX, y: t.clientY };
+  }
+
+  var ids = Object.keys(touches);
+  if (ids.length === 1 && dragging) {
+    var t0 = touches[ids[0]];
+    var dx = t0.x - dragStartX;
+    var dy = t0.y - dragStartY;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragMoved = true;
+    viewX = dragViewX + dx;
+    viewY = dragViewY + dy;
+    dirty = true;
+  } else if (ids.length === 2) {
+    /* pinch zoom */
+    var t0 = touches[ids[0]], t1 = touches[ids[1]];
+    var dist = Math.sqrt(Math.pow(t1.x - t0.x, 2) + Math.pow(t1.y - t0.y, 2));
+    if (lastPinchDist > 0) {
+      var factor = dist / lastPinchDist;
+      var midX = (t0.x + t1.x) / 2;
+      var midY = (t0.y + t1.y) / 2;
+      var rect = cv.getBoundingClientRect();
+      var mx = midX - rect.left, my = midY - rect.top;
+      var oldScale = viewScale;
+      viewScale = clamp(viewScale * factor, 0.5, 3);
+      var ratio = viewScale / oldScale;
+      var cx = W / 2, cy = H / 2;
+      viewX = mx - ratio * (mx - cx - viewX) - cx;
+      viewY = my - ratio * (my - cy - viewY) - cy;
+      dirty = true;
+    }
+    lastPinchDist = dist;
+    dragMoved = true;
+  }
+}, { passive: false });
+
+cv.addEventListener('touchend', function (e) {
+  for (var i = 0; i < e.changedTouches.length; i++) {
+    var t = e.changedTouches[i];
+    if (!dragMoved && Object.keys(touches).length <= 1) {
+      var rect = cv.getBoundingClientRect();
+      var sx = t.clientX - rect.left;
+      var sy = t.clientY - rect.top;
+      var idx = hitTest(sx, sy);
+      if (idx >= 0) playIndex(idx);
+    }
+    delete touches[t.identifier];
+  }
+  if (Object.keys(touches).length < 2) lastPinchDist = 0;
+  if (Object.keys(touches).length === 0) { dragging = false; dragMoved = false; }
+});
+
+cv.addEventListener('touchcancel', function (e) {
+  for (var i = 0; i < e.changedTouches.length; i++) delete touches[e.changedTouches[i].identifier];
+  if (Object.keys(touches).length === 0) { dragging = false; dragMoved = false; }
+  lastPinchDist = 0;
+});
+
+/* ── progress strip click ────────────────────────────── */
+$progStrip.addEventListener('click', function (e) {
+  if (!ordered.length) return;
+  var rect = $progStrip.getBoundingClientRect();
+  var pct = (e.clientX - rect.left) / rect.width;
+  var idx = Math.round(pct * (ordered.length - 1));
+  playIndex(clamp(idx, 0, ordered.length - 1));
+});
+
+/* ── tooltip ─────────────────────────────────────────── */
+function showTooltip(track, mx, my) {
+  $ttTitle.textContent = track.title;
+  $ttMeta.textContent = track.artist + ' \u00B7 ' + track.album;
+
+  var top3 = topEmotions(track, 3);
+  var barsHtml = '';
+  for (var i = 0; i < top3.length; i++) {
+    var e = top3[i];
+    var c = ECOLORS[e.key] || [140,130,120];
+    var pct = (e.val * 100).toFixed(0);
+    barsHtml += '<div class="tooltip-bar-row">' +
+      '<span class="tooltip-bar-label">' + e.key + '</span>' +
+      '<div class="tooltip-bar-track"><div class="tooltip-bar-fill" style="width:' + pct + '%;background:rgb(' + c.join(',') + ')"></div></div>' +
+      '<span class="tooltip-bar-val">' + pct + '%</span>' +
+    '</div>';
+  }
+  $ttBars.innerHTML = barsHtml;
+  positionTooltip(mx, my);
+  $tooltip.classList.add('show');
+}
+
+function positionTooltip(mx, my) {
+  var tw = 260, th = 110;
+  var x = mx + 16, y = my - 20;
+  if (x + tw > W - 10) x = mx - tw - 16;
+  if (y + th > H + TOP_BAR_H - 10) y = my - th;
+  if (y < TOP_BAR_H + 4) y = TOP_BAR_H + 4;
+  $tooltip.style.left = x + 'px';
+  $tooltip.style.top  = y + 'px';
+}
+
+function hideTooltip() {
+  $tooltip.classList.remove('show');
+  hoverIndex = -1;
+}
+
+/* ── audio ───────────────────────────────────────────── */
+audio.addEventListener('ended', function () {
+  if (currentIndex >= 0 && currentIndex < ordered.length - 1) {
+    playIndex(currentIndex + 1);
+  }
+});
+
+audio.addEventListener('timeupdate', function () {
+  if (!audio.duration) return;
+  if (!seeking) $seekBar.value = (audio.currentTime / audio.duration) * 1000;
+  $playerTime.textContent = fmtTime(audio.currentTime) + ' / ' + fmtTime(audio.duration);
+});
+
+audio.addEventListener('play', updatePlayIcon);
+audio.addEventListener('pause', updatePlayIcon);
+
+$seekBar.addEventListener('mousedown', function () { seeking = true; });
+$seekBar.addEventListener('touchstart', function () { seeking = true; });
+$seekBar.addEventListener('input', function () {
+  if (audio.duration) audio.currentTime = ($seekBar.value / 1000) * audio.duration;
+});
+$seekBar.addEventListener('change', function () { seeking = false; });
+
+function updatePlayIcon() {
+  $playIcon.innerHTML = audio.paused
+    ? '<path d="M8 5v14l11-7z"/>'
+    : '<path d="M6 19h4V5H6zm8-14v14h4V5z"/>';
+}
+
+$playBtn.addEventListener('click', function () {
+  if (!audio.src && ordered.length) { playIndex(0); return; }
+  if (!audio.src) return;
+  audio.paused ? audio.play() : audio.pause();
+});
+
+$prevBtn.addEventListener('click', function () {
+  if (currentIndex < 0) return;
+  if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+  if (currentIndex > 0) playIndex(currentIndex - 1);
+});
+
+$nextBtn.addEventListener('click', function () {
+  if (currentIndex >= 0 && currentIndex < ordered.length - 1) playIndex(currentIndex + 1);
+});
+
+function playIndex(idx) {
+  if (idx < 0 || idx >= ordered.length) return;
+  currentIndex = idx;
+  var t = ordered[idx];
+
+  audio.src = '/music/' + encodeURI(t.file.replace(/.*\/music\//, ''));
+  audio.play().catch(function () {});
+
+  $playerInfo.innerHTML =
+    '<div class="player-track-title">' + esc(t.title) + '</div>' +
+    '<div class="player-track-meta">' + esc(t.artist) + ' \u00B7 ' + esc(t.album) + '</div>';
+
+  updatePlayIcon();
+  dirty = true;
+
+  /* update progress strip */
+  var pct = ((idx / (ordered.length - 1)) * 100).toFixed(1);
+  var col = spiralPts[idx].color;
+  $progFill.style.width = pct + '%';
+  $progFill.style.background = 'rgb(' + Math.round(col[0]) + ',' + Math.round(col[1]) + ',' + Math.round(col[2]) + ')';
+}
+
+/* ── keyboard shortcuts ──────────────────────────────── */
+document.addEventListener('keydown', function (e) {
+  if (e.key === ' ') {
+    e.preventDefault();
+    if (!audio.src && ordered.length) { playIndex(0); return; }
+    if (audio.src) audio.paused ? audio.play() : audio.pause();
+  }
+  if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    if (currentIndex >= 0 && currentIndex < ordered.length - 1) playIndex(currentIndex + 1);
+  }
+  if (e.key === 'ArrowLeft') {
+    e.preventDefault();
+    if (currentIndex > 0) playIndex(currentIndex - 1);
+  }
+  /* zoom with +/- */
+  if (e.key === '=' || e.key === '+') {
+    viewScale = clamp(viewScale * 1.15, 0.5, 3);
+    dirty = true;
+  }
+  if (e.key === '-') {
+    viewScale = clamp(viewScale * 0.87, 0.5, 3);
+    dirty = true;
+  }
+  /* reset view */
+  if (e.key === '0') {
+    viewX = 0; viewY = 0; viewScale = 1;
+    dirty = true;
+  }
+});
+
+/* ── init ────────────────────────────────────────────── */
+async function init() {
+  try {
+    $status.textContent = 'Loading tracks...';
+    var res = await fetch('/api/tracks');
+    var data = await res.json();
+    allTracks = Array.isArray(data) ? data : (data.tracks || []);
+
+    $status.textContent = 'Ordering ' + allTracks.length + ' tracks by similarity...';
+
+    /* yield to let status update paint */
+    await new Promise(function (r) { setTimeout(r, 50); });
+
+    var t0 = performance.now();
+    ordered = orderBySimilarity(allTracks);
+    var elapsed = ((performance.now() - t0) / 1000).toFixed(1);
+
+    $status.textContent = 'Drawing spiral...';
+    await new Promise(function (r) { setTimeout(r, 30); });
+
+    buildSpiral();
+    dirty = true;
+
+    $status.textContent = ordered.length + ' tracks \u00B7 ordered by similarity (' + elapsed + 's)';
+
+    requestAnimationFrame(render);
+  } catch (e) {
+    $status.textContent = 'Failed to load tracks';
+    console.error(e);
+  }
+}
+
+init();
+
+})();
+</script>
+</body>
+</html>

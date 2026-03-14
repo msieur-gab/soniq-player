@@ -1,0 +1,1125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Soniq Lab — Sonic Terrain</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #0a0a0f; color: #e8e6e3;
+    height: 100vh; overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    touch-action: none;
+  }
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: 9999;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    background-repeat: repeat; background-size: 256px 256px; opacity: 0.4;
+  }
+
+  .top-bar {
+    display: flex; align-items: center; gap: 16px;
+    padding: 12px 24px; border-bottom: 1px solid #1a1a1e;
+    position: relative; z-index: 10;
+  }
+  .top-bar a { color: #6e6d6a; text-decoration: none; font-size: 13px; transition: color 0.2s; }
+  .top-bar a:hover { color: #e8e6e3; }
+  .top-bar h1 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; font-size: 20px; }
+  .status { font-size: 11px; color: #4a4a48; margin-left: auto; }
+
+  .main { position: relative; height: calc(100vh - 49px - 56px); overflow: hidden; background: #0e0e10; }
+  .main canvas { display: block; width: 100%; height: 100%; }
+
+  .axis-label {
+    position: absolute; font-size: 10px; color: rgba(255,255,255,0.12);
+    pointer-events: none; letter-spacing: 1px; text-transform: lowercase;
+    transition: opacity 0.4s;
+  }
+  .axis-label.left { left: 16px; top: 50%; transform: translateY(-50%) rotate(-90deg); transform-origin: center; }
+  .axis-label.right { right: 16px; top: 50%; transform: translateY(-50%) rotate(90deg); transform-origin: center; }
+  .axis-label.top { top: 12px; left: 50%; transform: translateX(-50%); }
+  .axis-label.bottom { bottom: 12px; left: 50%; transform: translateX(-50%); }
+
+  /* Pin tooltip */
+  .pin-tooltip {
+    position: absolute; z-index: 100;
+    background: rgba(14,14,18,0.94); border: 1px solid #2a2a2e; border-radius: 8px;
+    padding: 10px 14px; pointer-events: auto;
+    opacity: 0; transition: opacity 0.25s; max-width: 260px; min-width: 180px;
+    backdrop-filter: blur(8px);
+  }
+  .pin-tooltip.visible { opacity: 1; }
+  .tt-header { font-size: 10px; color: #6e6d6a; margin-bottom: 6px; }
+  .tt-header .tt-emotion { color: #c4704b; float: right; }
+  .tt-track-list { list-style: none; padding: 0; margin: 0; }
+  .tt-track-list li {
+    font-size: 11px; padding: 4px 6px; border-radius: 4px; cursor: pointer;
+    transition: background 0.15s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .tt-track-list li:hover { background: rgba(196,112,75,0.12); }
+  .tt-track-list li .tt-artist { color: #5a5a58; font-size: 10px; }
+  .tt-close {
+    position: absolute; top: 6px; right: 8px; background: none; border: none;
+    color: #4a4a48; font-size: 14px; cursor: pointer; padding: 2px 4px; line-height: 1;
+  }
+  .tt-close:hover { color: #e8e6e3; }
+
+  /* Hover elevation display */
+  .hover-elev {
+    position: absolute; z-index: 50; pointer-events: none; display: none;
+    font-size: 9px; color: rgba(232,230,227,0.35); font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* Elevation legend */
+  .elev-legend {
+    position: absolute; bottom: 16px; left: 16px; z-index: 50;
+    pointer-events: none; display: flex; flex-direction: column; gap: 2px;
+  }
+  .elev-legend-row { display: flex; align-items: center; gap: 5px; }
+  .elev-legend-swatch { width: 16px; height: 2px; border-radius: 1px; }
+  .elev-legend-label { font-size: 8px; color: rgba(255,255,255,0.2); font-variant-numeric: tabular-nums; }
+
+  /* Player */
+  .player-bar {
+    display: flex; align-items: center; gap: 12px;
+    height: 56px; padding: 0 24px;
+    border-top: 1px solid #1a1a1e; background: #0e0e12; flex-shrink: 0;
+    position: relative; z-index: 10;
+  }
+  .player-btn {
+    background: none; border: none; cursor: pointer;
+    color: #666; padding: 4px; transition: color 0.15s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .player-btn:hover { color: #e8e6e3; }
+  .player-btn svg { width: 20px; height: 20px; fill: currentColor; }
+  .player-btn.play-btn svg { width: 24px; height: 24px; }
+  .player-track-info { flex: 1; min-width: 0; }
+  .player-track-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .player-track-meta { font-size: 11px; color: #5a5a58; margin-top: 1px; }
+  .player-seek {
+    flex: 1; max-width: 280px; -webkit-appearance: none; appearance: none;
+    height: 3px; background: #2a2a2e; border-radius: 2px; outline: none; cursor: pointer;
+  }
+  .player-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; border-radius: 50%; background: #c4704b; cursor: pointer; }
+  .player-time { font-size: 11px; color: #5a5a58; font-variant-numeric: tabular-nums; min-width: 80px; text-align: right; }
+  .player-idle { font-size: 12px; color: #3a3a3a; }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <a href="index.html">&larr; Prototypes</a>
+  <h1>Sonic Terrain</h1>
+  <span class="status" id="status">Loading...</span>
+</div>
+
+<div class="main" id="main">
+  <canvas id="canvas"></canvas>
+  <span class="axis-label left">somber</span>
+  <span class="axis-label right">radiant</span>
+  <span class="axis-label top">energetic</span>
+  <span class="axis-label bottom">still</span>
+  <div class="pin-tooltip" id="tooltip">
+    <button class="tt-close" id="tt-close">&times;</button>
+    <div class="tt-header">
+      <span class="tt-emotion" id="tt-emotion"></span>
+      <span id="tt-elev"></span>
+    </div>
+    <ul class="tt-track-list" id="tt-tracks"></ul>
+  </div>
+  <div class="hover-elev" id="hover-elev"></div>
+  <div class="elev-legend" id="elev-legend"></div>
+</div>
+
+<div class="player-bar">
+  <button class="player-btn" id="prev-btn">
+    <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+  </button>
+  <button class="player-btn play-btn" id="play-btn">
+    <svg viewBox="0 0 24 24" id="play-icon"><path d="M8 5v14l11-7z"/></svg>
+  </button>
+  <button class="player-btn" id="next-btn">
+    <svg viewBox="0 0 24 24"><path d="M16 18h2V6h-2zM6 18l8.5-6L6 6z"/></svg>
+  </button>
+  <div class="player-track-info" id="player-info">
+    <span class="player-idle">Drop a pin to explore the terrain</span>
+  </div>
+  <input type="range" class="player-seek" id="seek-bar" min="0" max="100" value="0">
+  <span class="player-time" id="player-time"></span>
+</div>
+
+<script>
+var TAU = Math.PI * 2;
+
+// ── Emotion color map ──
+var ECOLORS = {
+  energetic: [196, 112, 75], hypnotic: [139, 107, 155], contemplative: [107, 123, 165],
+  happy: [196, 176, 75], relaxed: [107, 155, 123], somber: [90, 104, 136],
+  aggressive: [185, 80, 80], acoustic: [155, 140, 107], danceable: [210, 120, 90],
+  instrumental: [115, 150, 175], radiant: [210, 185, 120], warm: [175, 140, 105],
+  still: [80, 90, 110], sad: [95, 100, 130]
+};
+var EMOTION_NAMES = Object.keys(ECOLORS);
+
+// ── Contour levels ──
+var CONTOUR_LEVELS = [0.08, 0.15, 0.25, 0.35, 0.50, 0.65, 0.80, 0.92];
+
+// ── State ──
+var allTracks = [];
+var trackPositions = []; // [i] = { px, py } in canvas coords
+var projections = [];    // [i] = { nx, ny } normalized -1..1
+
+// Density grid
+var CELL_SIZE = 6;
+var SIGMA = 40;
+var SIGMA2 = SIGMA * SIGMA;
+var SIGMA_RANGE = Math.ceil(3 * SIGMA / CELL_SIZE);
+var gridW = 0, gridH = 0;
+var density = null;    // Float32Array[gridW * gridH], normalized 0..1
+var maxDensityRaw = 0;
+
+// Terrain offscreen canvas (static, computed once)
+var terrainCanvas = null;
+
+// Pin state
+var pin = null; // { x, y } or null
+var pinDragging = false;
+
+// Playing state
+var playingTrackIdx = -1;
+var playedHistory = [];
+var historyIdx = -1;
+var nearbyPlaylist = [];
+var nearbyPlaylistPos = 0;
+
+// Canvas
+var canvas = document.getElementById('canvas');
+var ctx = canvas.getContext('2d');
+var mainEl = document.getElementById('main');
+var cw, ch, cx, cy, spread;
+var dpr = window.devicePixelRatio || 1;
+
+// Mouse hover
+var hoverX = -1, hoverY = -1;
+var isDesktop = !('ontouchstart' in window);
+
+// ── Helpers ──
+function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+// ── Canvas sizing ──
+function resizeCanvas() {
+  var rect = mainEl.getBoundingClientRect();
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  canvas.style.width = rect.width + 'px';
+  canvas.style.height = rect.height + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cw = rect.width;
+  ch = rect.height;
+  cx = cw / 2;
+  cy = ch / 2;
+  spread = Math.min(cw, ch) * 0.40;
+}
+
+// ── Projection ──
+function projectTrack(track) {
+  var x = (track.radiant || 0) + (track.happy || 0) + (track.warm || 0)
+        - (track.somber || 0) - (track.sad || 0);
+  var y = (track.energetic || 0) + (track.aggressive || 0) + (track.restless || 0)
+        - (track.still || 0) - (track.relaxed || 0) - (track.hypnotic || 0);
+  return { x: x, y: y };
+}
+
+function precomputeProjections() {
+  var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  var raw = [];
+  for (var i = 0; i < allTracks.length; i++) {
+    var p = projectTrack(allTracks[i]);
+    raw.push(p);
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  var rx = maxX - minX || 1, ry = maxY - minY || 1;
+  projections = [];
+  for (var i = 0; i < raw.length; i++) {
+    projections.push({
+      nx: (raw[i].x - minX) / rx * 2 - 1,
+      ny: (raw[i].y - minY) / ry * 2 - 1
+    });
+  }
+}
+
+function computeTrackPositions() {
+  trackPositions = [];
+  for (var i = 0; i < projections.length; i++) {
+    trackPositions.push({
+      px: cx + projections[i].nx * spread,
+      py: cy - projections[i].ny * spread
+    });
+  }
+}
+
+// ── Density field ──
+function computeDensityField() {
+  gridW = Math.ceil(cw / CELL_SIZE);
+  gridH = Math.ceil(ch / CELL_SIZE);
+  density = new Float32Array(gridW * gridH);
+
+  var invSigma2x2 = 1 / (2 * SIGMA2);
+
+  for (var t = 0; t < trackPositions.length; t++) {
+    var tp = trackPositions[t];
+    var gxCenter = Math.round(tp.px / CELL_SIZE);
+    var gyCenter = Math.round(tp.py / CELL_SIZE);
+    var gxMin = Math.max(0, gxCenter - SIGMA_RANGE);
+    var gxMax = Math.min(gridW - 1, gxCenter + SIGMA_RANGE);
+    var gyMin = Math.max(0, gyCenter - SIGMA_RANGE);
+    var gyMax = Math.min(gridH - 1, gyCenter + SIGMA_RANGE);
+
+    for (var gy = gyMin; gy <= gyMax; gy++) {
+      var cellY = gy * CELL_SIZE + CELL_SIZE * 0.5;
+      var dy = cellY - tp.py;
+      var dy2 = dy * dy;
+      var rowOff = gy * gridW;
+      for (var gx = gxMin; gx <= gxMax; gx++) {
+        var cellX = gx * CELL_SIZE + CELL_SIZE * 0.5;
+        var dx = cellX - tp.px;
+        density[rowOff + gx] += Math.exp(-(dx * dx + dy2) * invSigma2x2);
+      }
+    }
+  }
+
+  // Find max and normalize
+  maxDensityRaw = 0;
+  for (var i = 0; i < density.length; i++) {
+    if (density[i] > maxDensityRaw) maxDensityRaw = density[i];
+  }
+  if (maxDensityRaw > 0) {
+    var inv = 1 / maxDensityRaw;
+    for (var i = 0; i < density.length; i++) density[i] *= inv;
+  }
+}
+
+// ── Get density at pixel position (bilinear interpolation) ──
+function getDensityAt(px, py) {
+  var gx = px / CELL_SIZE;
+  var gy = py / CELL_SIZE;
+  var gx0 = Math.floor(gx), gy0 = Math.floor(gy);
+  var gx1 = Math.min(gx0 + 1, gridW - 1);
+  var gy1 = Math.min(gy0 + 1, gridH - 1);
+  gx0 = clamp(gx0, 0, gridW - 1);
+  gy0 = clamp(gy0, 0, gridH - 1);
+  var fx = gx - Math.floor(gx), fy = gy - Math.floor(gy);
+  return density[gy0 * gridW + gx0] * (1 - fx) * (1 - fy)
+       + density[gy0 * gridW + gx1] * fx * (1 - fy)
+       + density[gy1 * gridW + gx0] * (1 - fx) * fy
+       + density[gy1 * gridW + gx1] * fx * fy;
+}
+
+// ── Track color from dominant emotions ──
+var trackColorCache = {};
+function getTrackColor(idx) {
+  if (trackColorCache[idx]) return trackColorCache[idx];
+  var t = allTracks[idx];
+  var r = 0, g = 0, b = 0, total = 0;
+  for (var k in ECOLORS) {
+    var val = t[k] || 0;
+    if (val > 0.2) {
+      var c = ECOLORS[k];
+      r += c[0] * val; g += c[1] * val; b += c[2] * val;
+      total += val;
+    }
+  }
+  if (total > 0) { r /= total; g /= total; b /= total; }
+  else { r = 120; g = 120; b = 130; }
+  var col = [Math.round(r), Math.round(g), Math.round(b)];
+  trackColorCache[idx] = col;
+  return col;
+}
+
+// ── Emotion color at a point (weighted average of nearest tracks) ──
+function getEmotionColorAt(px, py, count) {
+  count = count || 5;
+  // Find N nearest tracks using a simple scan
+  var nearest = getNearestTracks(px, py, count);
+  var r = 0, g = 0, b = 0, totalW = 0;
+  for (var n = 0; n < nearest.length; n++) {
+    var t = allTracks[nearest[n].idx];
+    var w = 1 / (1 + nearest[n].d2 * 0.0005);
+    for (var k = 0; k < EMOTION_NAMES.length; k++) {
+      var ename = EMOTION_NAMES[k];
+      var val = t[ename] || 0;
+      if (val > 0.15) {
+        var ec = ECOLORS[ename];
+        r += ec[0] * val * w;
+        g += ec[1] * val * w;
+        b += ec[2] * val * w;
+        totalW += val * w;
+      }
+    }
+  }
+  if (totalW > 0) { r /= totalW; g /= totalW; b /= totalW; }
+  else { r = 120; g = 115; b = 130; }
+  return [Math.round(r), Math.round(g), Math.round(b)];
+}
+
+// ── Dominant emotion at a point ──
+function getDominantEmotionAt(px, py) {
+  var nearest = getNearestTracks(px, py, 5);
+  var scores = {};
+  for (var k = 0; k < EMOTION_NAMES.length; k++) scores[EMOTION_NAMES[k]] = 0;
+  for (var n = 0; n < nearest.length; n++) {
+    var t = allTracks[nearest[n].idx];
+    var w = 1 / (1 + nearest[n].d2 * 0.0005);
+    for (var k = 0; k < EMOTION_NAMES.length; k++) {
+      scores[EMOTION_NAMES[k]] += (t[EMOTION_NAMES[k]] || 0) * w;
+    }
+  }
+  var bestName = '', bestVal = 0;
+  for (var k in scores) {
+    if (scores[k] > bestVal) { bestVal = scores[k]; bestName = k; }
+  }
+  return bestName;
+}
+
+// ── Get N nearest tracks to a point ──
+function getNearestTracks(px, py, n) {
+  var nearest = [];
+  for (var i = 0; i < trackPositions.length; i++) {
+    var dx = px - trackPositions[i].px, dy = py - trackPositions[i].py;
+    var d2 = dx * dx + dy * dy;
+    if (nearest.length < n) {
+      nearest.push({ idx: i, d2: d2 });
+      if (nearest.length === n) nearest.sort(function(a, b) { return a.d2 - b.d2; });
+    } else if (d2 < nearest[n - 1].d2) {
+      nearest[n - 1] = { idx: i, d2: d2 };
+      nearest.sort(function(a, b) { return a.d2 - b.d2; });
+    }
+  }
+  return nearest;
+}
+
+// ── Count tracks within radius ──
+function countTracksInRadius(px, py, radius) {
+  var r2 = radius * radius, count = 0;
+  for (var i = 0; i < trackPositions.length; i++) {
+    var dx = px - trackPositions[i].px, dy = py - trackPositions[i].py;
+    if (dx * dx + dy * dy <= r2) count++;
+  }
+  return count;
+}
+
+// ── Marching squares contour extraction ──
+function marchingSquares(threshold) {
+  var segments = [];
+  for (var gy = 0; gy < gridH - 1; gy++) {
+    var rowOff = gy * gridW;
+    var nextRowOff = (gy + 1) * gridW;
+    for (var gx = 0; gx < gridW - 1; gx++) {
+      var v00 = density[rowOff + gx];
+      var v10 = density[rowOff + gx + 1];
+      var v01 = density[nextRowOff + gx];
+      var v11 = density[nextRowOff + gx + 1];
+
+      var config = 0;
+      if (v00 >= threshold) config |= 1;
+      if (v10 >= threshold) config |= 2;
+      if (v11 >= threshold) config |= 4;
+      if (v01 >= threshold) config |= 8;
+
+      if (config === 0 || config === 15) continue;
+
+      var x0 = gx * CELL_SIZE + CELL_SIZE * 0.5;
+      var y0 = gy * CELL_SIZE + CELL_SIZE * 0.5;
+
+      // Interpolation fractions
+      var tTop = (v10 - v00) !== 0 ? (threshold - v00) / (v10 - v00) : 0.5;
+      var tBot = (v11 - v01) !== 0 ? (threshold - v01) / (v11 - v01) : 0.5;
+      var tLeft = (v01 - v00) !== 0 ? (threshold - v00) / (v01 - v00) : 0.5;
+      var tRight = (v11 - v10) !== 0 ? (threshold - v10) / (v11 - v10) : 0.5;
+
+      tTop = clamp(tTop, 0, 1);
+      tBot = clamp(tBot, 0, 1);
+      tLeft = clamp(tLeft, 0, 1);
+      tRight = clamp(tRight, 0, 1);
+
+      var topX = x0 + tTop * CELL_SIZE, topY = y0;
+      var botX = x0 + tBot * CELL_SIZE, botY = y0 + CELL_SIZE;
+      var leftX = x0, leftY = y0 + tLeft * CELL_SIZE;
+      var rightX = x0 + CELL_SIZE, rightY = y0 + tRight * CELL_SIZE;
+
+      switch (config) {
+        case 1:  segments.push(leftX, leftY, topX, topY); break;
+        case 2:  segments.push(topX, topY, rightX, rightY); break;
+        case 3:  segments.push(leftX, leftY, rightX, rightY); break;
+        case 4:  segments.push(rightX, rightY, botX, botY); break;
+        case 5:  // Saddle
+          segments.push(leftX, leftY, topX, topY);
+          segments.push(rightX, rightY, botX, botY);
+          break;
+        case 6:  segments.push(topX, topY, botX, botY); break;
+        case 7:  segments.push(leftX, leftY, botX, botY); break;
+        case 8:  segments.push(botX, botY, leftX, leftY); break;
+        case 9:  segments.push(botX, botY, topX, topY); break;
+        case 10: // Saddle
+          segments.push(topX, topY, rightX, rightY);
+          segments.push(botX, botY, leftX, leftY);
+          break;
+        case 11: segments.push(botX, botY, rightX, rightY); break;
+        case 12: segments.push(rightX, rightY, leftX, leftY); break;
+        case 13: segments.push(rightX, rightY, topX, topY); break;
+        case 14: segments.push(topX, topY, leftX, leftY); break;
+      }
+    }
+  }
+  return segments;
+}
+
+// ── Find local maxima (peaks) ──
+function findPeaks() {
+  var peaks = [];
+  for (var gy = 2; gy < gridH - 2; gy++) {
+    for (var gx = 2; gx < gridW - 2; gx++) {
+      var idx = gy * gridW + gx;
+      var v = density[idx];
+      if (v < 0.4) continue;
+      var isMax = true;
+      for (var dy = -1; dy <= 1 && isMax; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          if (density[(gy + dy) * gridW + (gx + dx)] >= v) { isMax = false; break; }
+        }
+      }
+      if (isMax) {
+        peaks.push({
+          px: gx * CELL_SIZE + CELL_SIZE * 0.5,
+          py: gy * CELL_SIZE + CELL_SIZE * 0.5,
+          density: v
+        });
+      }
+    }
+  }
+  peaks.sort(function(a, b) { return b.density - a.density; });
+  // Deduplicate peaks that are too close (within 60px)
+  var filtered = [];
+  for (var i = 0; i < peaks.length; i++) {
+    var tooClose = false;
+    for (var j = 0; j < filtered.length; j++) {
+      var dx = peaks[i].px - filtered[j].px, dy = peaks[i].py - filtered[j].py;
+      if (dx * dx + dy * dy < 3600) { tooClose = true; break; }
+    }
+    if (!tooClose) filtered.push(peaks[i]);
+  }
+  return filtered.slice(0, 10);
+}
+
+// ── Render terrain to offscreen canvas ──
+function renderTerrain() {
+  terrainCanvas = document.createElement('canvas');
+  terrainCanvas.width = cw * dpr;
+  terrainCanvas.height = ch * dpr;
+  var tc = terrainCanvas.getContext('2d');
+  tc.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  // 1) Subtle background grid
+  tc.strokeStyle = 'rgba(255,255,255,0.02)';
+  tc.lineWidth = 0.5;
+  for (var x = 0; x < cw; x += 100) {
+    tc.beginPath(); tc.moveTo(x, 0); tc.lineTo(x, ch); tc.stroke();
+  }
+  for (var y = 0; y < ch; y += 100) {
+    tc.beginPath(); tc.moveTo(0, y); tc.lineTo(cw, y); tc.stroke();
+  }
+
+  // 2) Elevation fill: density as subtle color wash via offscreen
+  var fillCanvas = document.createElement('canvas');
+  fillCanvas.width = gridW;
+  fillCanvas.height = gridH;
+  var fillCtx = fillCanvas.getContext('2d');
+  var fillData = fillCtx.createImageData(gridW, gridH);
+  var fd = fillData.data;
+
+  // Precompute a sparse set of emotion colors for the fill
+  var colorGridStep = 8; // sample every 8 grid cells
+  var colorGridW = Math.ceil(gridW / colorGridStep) + 1;
+  var colorGridH = Math.ceil(gridH / colorGridStep) + 1;
+  var colorGrid = new Array(colorGridW * colorGridH);
+  for (var cgy = 0; cgy < colorGridH; cgy++) {
+    for (var cgx = 0; cgx < colorGridW; cgx++) {
+      var spx = cgx * colorGridStep * CELL_SIZE;
+      var spy = cgy * colorGridStep * CELL_SIZE;
+      colorGrid[cgy * colorGridW + cgx] = getEmotionColorAt(spx, spy, 3);
+    }
+  }
+
+  for (var gy = 0; gy < gridH; gy++) {
+    for (var gx = 0; gx < gridW; gx++) {
+      var d = density[gy * gridW + gx];
+      if (d < 0.015) continue;
+      // Bilinear interpolate from the color grid
+      var cfx = gx / colorGridStep;
+      var cfy = gy / colorGridStep;
+      var cx0 = Math.floor(cfx), cy0 = Math.floor(cfy);
+      var cx1 = Math.min(cx0 + 1, colorGridW - 1);
+      var cy1 = Math.min(cy0 + 1, colorGridH - 1);
+      var fx = cfx - cx0, fy = cfy - cy0;
+      var c00 = colorGrid[cy0 * colorGridW + cx0];
+      var c10 = colorGrid[cy0 * colorGridW + cx1];
+      var c01 = colorGrid[cy1 * colorGridW + cx0];
+      var c11 = colorGrid[cy1 * colorGridW + cx1];
+      var cr = c00[0]*(1-fx)*(1-fy) + c10[0]*fx*(1-fy) + c01[0]*(1-fx)*fy + c11[0]*fx*fy;
+      var cg = c00[1]*(1-fx)*(1-fy) + c10[1]*fx*(1-fy) + c01[1]*(1-fx)*fy + c11[1]*fx*fy;
+      var cb = c00[2]*(1-fx)*(1-fy) + c10[2]*fx*(1-fy) + c01[2]*(1-fx)*fy + c11[2]*fx*fy;
+
+      var alpha = d * d * 0.065;
+      if (alpha > 0.065) alpha = 0.065;
+      var off = (gy * gridW + gx) * 4;
+      fd[off]     = Math.round(cr);
+      fd[off + 1] = Math.round(cg);
+      fd[off + 2] = Math.round(cb);
+      fd[off + 3] = Math.round(alpha * 255);
+    }
+  }
+  fillCtx.putImageData(fillData, 0, 0);
+
+  tc.save();
+  tc.imageSmoothingEnabled = true;
+  tc.imageSmoothingQuality = 'high';
+  tc.drawImage(fillCanvas, 0, 0, gridW, gridH, 0, 0, cw, ch);
+  tc.restore();
+
+  // 3) Track dots (very subtle scatter plot)
+  for (var i = 0; i < trackPositions.length; i++) {
+    var tp = trackPositions[i];
+    tc.fillStyle = 'rgba(232,230,227,0.12)';
+    tc.fillRect(tp.px - 1, tp.py - 1, 2, 2);
+  }
+
+  // 4) Contour lines via marching squares
+  // Precompute a sparse color grid for contour coloring (coarser than fill)
+  var contourColorStep = 40; // pixels
+  var ccW = Math.ceil(cw / contourColorStep) + 1;
+  var ccH = Math.ceil(ch / contourColorStep) + 1;
+  var contourColors = new Array(ccW * ccH);
+  for (var ccy = 0; ccy < ccH; ccy++) {
+    for (var ccx = 0; ccx < ccW; ccx++) {
+      contourColors[ccy * ccW + ccx] = getEmotionColorAt(ccx * contourColorStep, ccy * contourColorStep, 5);
+    }
+  }
+
+  function getContourColor(px, py) {
+    var cfx = px / contourColorStep;
+    var cfy = py / contourColorStep;
+    var cx0 = Math.floor(cfx), cy0 = Math.floor(cfy);
+    var cx1 = Math.min(cx0 + 1, ccW - 1);
+    var cy1 = Math.min(cy0 + 1, ccH - 1);
+    cx0 = clamp(cx0, 0, ccW - 1);
+    cy0 = clamp(cy0, 0, ccH - 1);
+    var fx = cfx - Math.floor(cfx), fy = cfy - Math.floor(cfy);
+    var c00 = contourColors[cy0 * ccW + cx0];
+    var c10 = contourColors[cy0 * ccW + cx1];
+    var c01 = contourColors[cy1 * ccW + cx0];
+    var c11 = contourColors[cy1 * ccW + cx1];
+    return [
+      Math.round(c00[0]*(1-fx)*(1-fy) + c10[0]*fx*(1-fy) + c01[0]*(1-fx)*fy + c11[0]*fx*fy),
+      Math.round(c00[1]*(1-fx)*(1-fy) + c10[1]*fx*(1-fy) + c01[1]*(1-fx)*fy + c11[1]*fx*fy),
+      Math.round(c00[2]*(1-fx)*(1-fy) + c10[2]*fx*(1-fy) + c01[2]*(1-fx)*fy + c11[2]*fx*fy)
+    ];
+  }
+
+  for (var li = 0; li < CONTOUR_LEVELS.length; li++) {
+    var level = CONTOUR_LEVELS[li];
+    var segs = marchingSquares(level);
+    var lineWidth = 0.5 + level * 1.5;
+    var baseAlpha = 0.2 + level * 0.5;
+
+    tc.lineWidth = lineWidth;
+    tc.lineCap = 'round';
+
+    // Batch segments and color them by position
+    var batchSize = 16;
+    for (var s = 0; s < segs.length; s += batchSize * 4) {
+      var end = Math.min(s + batchSize * 4, segs.length);
+      // Sample color from the midpoint of the first segment in this batch
+      var mx = (segs[s] + segs[s + 2]) * 0.5;
+      var my = (segs[s + 1] + segs[s + 3]) * 0.5;
+      var c = getContourColor(mx, my);
+      tc.strokeStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + baseAlpha + ')';
+
+      tc.beginPath();
+      for (var j = s; j < end; j += 4) {
+        tc.moveTo(segs[j], segs[j + 1]);
+        tc.lineTo(segs[j + 2], segs[j + 3]);
+      }
+      tc.stroke();
+    }
+  }
+
+  // 5) Peak labels
+  var peaks = findPeaks();
+  tc.textAlign = 'center';
+  tc.textBaseline = 'bottom';
+  for (var pi = 0; pi < peaks.length; pi++) {
+    var peak = peaks[pi];
+    var emo = getDominantEmotionAt(peak.px, peak.py);
+    var label = 'Mt. ' + emo.charAt(0).toUpperCase() + emo.slice(1);
+
+    // Find most common artist near this peak
+    var nearTracks = getNearestTracks(peak.px, peak.py, 5);
+    var artistCounts = {};
+    for (var ni = 0; ni < nearTracks.length; ni++) {
+      var art = allTracks[nearTracks[ni].idx].artist || '';
+      artistCounts[art] = (artistCounts[art] || 0) + 1;
+    }
+    var topArtist = '', topCount = 0;
+    for (var art in artistCounts) {
+      if (artistCounts[art] > topCount && art) { topCount = artistCounts[art]; topArtist = art; }
+    }
+    if (topCount >= 3) label = topArtist;
+
+    var peakAlpha = 0.15 + peak.density * 0.25;
+    tc.font = '11px Georgia, "Times New Roman", serif';
+    tc.fillStyle = 'rgba(232,230,227,' + peakAlpha + ')';
+    tc.fillText(label, peak.px, peak.py - 8);
+
+    // Small peak marker: triangle
+    tc.beginPath();
+    tc.moveTo(peak.px, peak.py - 2);
+    tc.lineTo(peak.px - 3, peak.py + 3);
+    tc.lineTo(peak.px + 3, peak.py + 3);
+    tc.closePath();
+    tc.fillStyle = 'rgba(232,230,227,' + (peakAlpha * 0.5) + ')';
+    tc.fill();
+  }
+}
+
+// ── Build elevation legend ──
+function buildLegend() {
+  var el = document.getElementById('elev-legend');
+  var html = '';
+  // Sample some representative colors at different density levels
+  for (var i = CONTOUR_LEVELS.length - 1; i >= 0; i--) {
+    var lv = CONTOUR_LEVELS[i];
+    var alpha = 0.25 + lv * 0.55;
+    // Use a neutral mid-map color
+    var c = getEmotionColorAt(cx, cy, 3);
+    html += '<div class="elev-legend-row">' +
+      '<div class="elev-legend-swatch" style="background:rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + alpha + ');height:' + (1 + lv * 2) + 'px"></div>' +
+      '<span class="elev-legend-label">' + Math.round(lv * 100) + '%</span>' +
+    '</div>';
+  }
+  el.innerHTML = html;
+}
+
+// ── Pin tooltip ──
+function updatePinTooltip() {
+  if (!pin) {
+    document.getElementById('tooltip').classList.remove('visible');
+    return;
+  }
+
+  var d = getDensityAt(pin.x, pin.y);
+  var emo = getDominantEmotionAt(pin.x, pin.y);
+  var nearby = countTracksInRadius(pin.x, pin.y, 50);
+  var nearest = getNearestTracks(pin.x, pin.y, 5);
+
+  document.getElementById('tt-elev').textContent =
+    'Elev ' + Math.round(d * 100) + '% \u00b7 ' + nearby + ' tracks nearby';
+  document.getElementById('tt-emotion').textContent = emo;
+
+  var listEl = document.getElementById('tt-tracks');
+  var html = '';
+  nearbyPlaylist = [];
+  for (var i = 0; i < nearest.length; i++) {
+    var t = allTracks[nearest[i].idx];
+    nearbyPlaylist.push(nearest[i].idx);
+    html += '<li data-idx="' + nearest[i].idx + '">' +
+      esc(t.title || 'Untitled') +
+      ' <span class="tt-artist">' + esc(t.artist || '') + '</span>' +
+    '</li>';
+  }
+  listEl.innerHTML = html;
+
+  // Position tooltip
+  var tip = document.getElementById('tooltip');
+  var tx = pin.x + 24;
+  var ty = pin.y - 50;
+  if (tx + 270 > cw) tx = pin.x - 285;
+  if (tx < 10) tx = 10;
+  if (ty < 10) ty = 10;
+  if (ty + 180 > ch) ty = ch - 180;
+  tip.style.left = tx + 'px';
+  tip.style.top = ty + 'px';
+  tip.classList.add('visible');
+}
+
+// ── Track click handler in tooltip ──
+document.getElementById('tt-tracks').addEventListener('click', function(e) {
+  var li = e.target.closest('li');
+  if (!li) return;
+  var idx = parseInt(li.dataset.idx);
+  if (!isNaN(idx)) {
+    playTrackByIdx(idx);
+    nearbyPlaylistPos = nearbyPlaylist.indexOf(idx);
+    if (nearbyPlaylistPos < 0) nearbyPlaylistPos = 0;
+  }
+});
+
+document.getElementById('tt-close').addEventListener('click', function() {
+  pin = null;
+  document.getElementById('tooltip').classList.remove('visible');
+});
+
+// ── Render frame ──
+var time = 0;
+function render() {
+  ctx.clearRect(0, 0, cw, ch);
+
+  // Draw cached terrain
+  if (terrainCanvas) {
+    ctx.drawImage(terrainCanvas, 0, 0, terrainCanvas.width, terrainCanvas.height, 0, 0, cw, ch);
+  }
+
+  // Playing track highlight
+  if (playingTrackIdx >= 0 && playingTrackIdx < trackPositions.length) {
+    var tp = trackPositions[playingTrackIdx];
+    var pulse = Math.sin(time * 0.08) * 0.3 + 0.7;
+    var c = getTrackColor(playingTrackIdx);
+    // Outer glow
+    ctx.beginPath();
+    ctx.arc(tp.px, tp.py, 14 + pulse * 5, 0, TAU);
+    ctx.fillStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.06)';
+    ctx.fill();
+    // Dot
+    ctx.beginPath();
+    ctx.arc(tp.px, tp.py, 4 + pulse * 2, 0, TAU);
+    ctx.fillStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.85)';
+    ctx.fill();
+    // White core
+    ctx.beginPath();
+    ctx.arc(tp.px, tp.py, 1.5, 0, TAU);
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+  }
+
+  // Pin
+  if (pin) {
+    var emo = getDominantEmotionAt(pin.x, pin.y);
+    var ec = ECOLORS[emo] || [196, 112, 75];
+    var pinPulse = Math.sin(time * 0.06) * 0.12 + 0.88;
+
+    // Vertical line from pin to ground
+    ctx.beginPath();
+    ctx.moveTo(pin.x, pin.y);
+    ctx.lineTo(pin.x, pin.y + 22);
+    ctx.strokeStyle = 'rgba(' + ec[0] + ',' + ec[1] + ',' + ec[2] + ',' + (0.35 * pinPulse) + ')';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Triangle marker (pointing down)
+    ctx.beginPath();
+    ctx.moveTo(pin.x, pin.y + 2);
+    ctx.lineTo(pin.x - 5, pin.y - 8);
+    ctx.lineTo(pin.x + 5, pin.y - 8);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(' + ec[0] + ',' + ec[1] + ',' + ec[2] + ',' + (0.8 * pinPulse) + ')';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,' + (0.25 * pinPulse) + ')';
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+  }
+
+  // Desktop hover crosshair + elevation
+  if (isDesktop && hoverX >= 0 && hoverY >= 0 && !pinDragging) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+    ctx.lineWidth = 0.5;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(hoverX, 0); ctx.lineTo(hoverX, ch);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, hoverY); ctx.lineTo(cw, hoverY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    var hd = getDensityAt(hoverX, hoverY);
+    var hel = document.getElementById('hover-elev');
+    hel.textContent = Math.round(hd * 100) + '% elev';
+    hel.style.left = (hoverX + 14) + 'px';
+    hel.style.top = (hoverY - 10) + 'px';
+    hel.style.display = 'block';
+  } else {
+    document.getElementById('hover-elev').style.display = 'none';
+  }
+
+  time++;
+  requestAnimationFrame(render);
+}
+
+// ── Interaction: mouse ──
+var mouseDown = false;
+var mouseStartX = 0, mouseStartY = 0;
+var mouseMoved = false;
+
+canvas.addEventListener('mousedown', function(e) {
+  var rect = canvas.getBoundingClientRect();
+  var x = e.clientX - rect.left;
+  var y = e.clientY - rect.top;
+  mouseDown = true;
+  mouseStartX = x;
+  mouseStartY = y;
+  mouseMoved = false;
+
+  // Check if clicking near existing pin to drag
+  if (pin) {
+    var dx = x - pin.x, dy = y - pin.y;
+    if (dx * dx + dy * dy < 900) {
+      pinDragging = true;
+      return;
+    }
+  }
+});
+
+canvas.addEventListener('mousemove', function(e) {
+  var rect = canvas.getBoundingClientRect();
+  var x = e.clientX - rect.left;
+  var y = e.clientY - rect.top;
+  hoverX = x;
+  hoverY = y;
+
+  if (mouseDown) {
+    var dx = x - mouseStartX, dy = y - mouseStartY;
+    if (dx * dx + dy * dy > 25) mouseMoved = true;
+
+    if (pinDragging && pin) {
+      pin.x = x;
+      pin.y = y;
+      updatePinTooltip();
+    }
+  }
+
+  // Cursor style
+  if (pinDragging) {
+    canvas.style.cursor = 'grabbing';
+  } else if (pin) {
+    var dx2 = x - pin.x, dy2 = y - pin.y;
+    canvas.style.cursor = dx2 * dx2 + dy2 * dy2 < 900 ? 'grab' : 'crosshair';
+  } else {
+    canvas.style.cursor = 'crosshair';
+  }
+});
+
+canvas.addEventListener('mouseup', function(e) {
+  if (pinDragging) {
+    pinDragging = false;
+    mouseDown = false;
+    return;
+  }
+
+  if (!mouseMoved) {
+    var rect = canvas.getBoundingClientRect();
+    var x = e.clientX - rect.left;
+    var y = e.clientY - rect.top;
+    pin = { x: x, y: y };
+    updatePinTooltip();
+  }
+  mouseDown = false;
+});
+
+canvas.addEventListener('mouseleave', function() {
+  hoverX = -1;
+  hoverY = -1;
+  mouseDown = false;
+  pinDragging = false;
+});
+
+// ── Interaction: touch ──
+var touchStartX = 0, touchStartY = 0;
+var touchMoved = false;
+var touchDraggingPin = false;
+
+canvas.addEventListener('touchstart', function(e) {
+  e.preventDefault();
+  var t = e.changedTouches[0];
+  var rect = canvas.getBoundingClientRect();
+  var x = t.clientX - rect.left;
+  var y = t.clientY - rect.top;
+  touchStartX = x;
+  touchStartY = y;
+  touchMoved = false;
+
+  if (pin) {
+    var dx = x - pin.x, dy = y - pin.y;
+    if (dx * dx + dy * dy < 1600) {
+      touchDraggingPin = true;
+      return;
+    }
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', function(e) {
+  e.preventDefault();
+  var t = e.changedTouches[0];
+  var rect = canvas.getBoundingClientRect();
+  var x = t.clientX - rect.left;
+  var y = t.clientY - rect.top;
+  var dx = x - touchStartX, dy = y - touchStartY;
+  if (dx * dx + dy * dy > 64) touchMoved = true;
+
+  if (touchDraggingPin && pin) {
+    pin.x = x;
+    pin.y = y;
+    updatePinTooltip();
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchend', function(e) {
+  e.preventDefault();
+  if (touchDraggingPin) {
+    touchDraggingPin = false;
+    return;
+  }
+  if (!touchMoved) {
+    pin = { x: touchStartX, y: touchStartY };
+    updatePinTooltip();
+  }
+}, { passive: false });
+
+// ── Audio ──
+var audio = new Audio();
+audio.addEventListener('ended', function() { playNextNearby(); });
+var seeking = false;
+var seekBar = document.getElementById('seek-bar');
+seekBar.addEventListener('mousedown', function() { seeking = true; });
+seekBar.addEventListener('touchstart', function() { seeking = true; });
+seekBar.addEventListener('change', function() {
+  if (audio.duration) audio.currentTime = (seekBar.value / 100) * audio.duration;
+  seeking = false;
+});
+audio.addEventListener('timeupdate', function() {
+  var el = document.getElementById('player-time');
+  if (!audio.duration) { el.textContent = ''; return; }
+  if (!seeking) seekBar.value = (audio.currentTime / audio.duration) * 100;
+  el.textContent = fmtTime(audio.currentTime) + ' / ' + fmtTime(audio.duration);
+});
+audio.addEventListener('play', updatePlayIcon);
+audio.addEventListener('pause', updatePlayIcon);
+
+function fmtTime(s) { return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); }
+function updatePlayIcon() {
+  document.getElementById('play-icon').innerHTML = audio.paused
+    ? '<path d="M8 5v14l11-7z"/>'
+    : '<path d="M6 19h4V5H6zm8-14v14h4V5z"/>';
+}
+
+function playTrackByIdx(idx) {
+  var t = allTracks[idx];
+  playingTrackIdx = idx;
+  audio.src = '/music/' + encodeURI(t.file.replace(/.*\/music\//, ''));
+  audio.play();
+  document.getElementById('player-info').innerHTML =
+    '<div class="player-track-title">' + esc(t.title) + '</div>' +
+    '<div class="player-track-meta">' + esc(t.artist) + ' \u00b7 ' + esc(t.album) + '</div>';
+
+  playedHistory = playedHistory.slice(0, historyIdx + 1);
+  playedHistory.push(idx);
+  historyIdx = playedHistory.length - 1;
+}
+
+function playNextNearby() {
+  if (nearbyPlaylist.length > 0) {
+    nearbyPlaylistPos++;
+    if (nearbyPlaylistPos >= nearbyPlaylist.length) nearbyPlaylistPos = 0;
+    playTrackByIdx(nearbyPlaylist[nearbyPlaylistPos]);
+    return;
+  }
+  if (historyIdx < playedHistory.length - 1) {
+    historyIdx++;
+    playTrackByIdx(playedHistory[historyIdx]);
+  }
+}
+
+function playPrev() {
+  if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+  if (nearbyPlaylist.length > 0 && nearbyPlaylistPos > 0) {
+    nearbyPlaylistPos--;
+    playTrackByIdx(nearbyPlaylist[nearbyPlaylistPos]);
+    return;
+  }
+  if (historyIdx > 0) {
+    historyIdx--;
+    playTrackByIdx(playedHistory[historyIdx]);
+  }
+}
+
+function playNext() { playNextNearby(); }
+
+document.getElementById('play-btn').addEventListener('click', function() {
+  if (!audio.src && nearbyPlaylist.length > 0) { playTrackByIdx(nearbyPlaylist[0]); return; }
+  if (!audio.src && allTracks.length > 0) { playTrackByIdx(0); return; }
+  if (!audio.src) return;
+  audio.paused ? audio.play() : audio.pause();
+});
+document.getElementById('prev-btn').addEventListener('click', playPrev);
+document.getElementById('next-btn').addEventListener('click', playNext);
+
+function esc(s) { var d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+
+// ── Init ──
+async function init() {
+  try {
+    var res = await fetch('/api/tracks');
+    var data = await res.json();
+    allTracks = Array.isArray(data) ? data : (data.tracks || []);
+
+    document.getElementById('status').textContent = allTracks.length + ' tracks';
+
+    precomputeProjections();
+    resizeCanvas();
+    computeTrackPositions();
+
+    document.getElementById('status').textContent = 'Computing terrain...';
+
+    // Let the status text render before heavy computation
+    requestAnimationFrame(function() {
+      var t0 = performance.now();
+      computeDensityField();
+      var t1 = performance.now();
+      renderTerrain();
+      var t2 = performance.now();
+
+      console.log('Density field: ' + Math.round(t1 - t0) + 'ms, Terrain render: ' + Math.round(t2 - t1) + 'ms, Total: ' + Math.round(t2 - t0) + 'ms');
+      document.getElementById('status').textContent = allTracks.length + ' tracks';
+
+      buildLegend();
+      render();
+    });
+  } catch (e) {
+    document.getElementById('status').textContent = 'Failed to load';
+    console.error(e);
+  }
+}
+
+window.addEventListener('resize', function() {
+  resizeCanvas();
+  if (allTracks.length) {
+    computeTrackPositions();
+    computeDensityField();
+    renderTerrain();
+    buildLegend();
+    if (pin) updatePinTooltip();
+  }
+});
+
+init();
+</script>
+</body>
+</html>

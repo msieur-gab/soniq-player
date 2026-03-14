@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Soniq Lab — Sonic Chord</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #0e0e10; color: #e8e6e3;
+    height: 100vh; overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    touch-action: none;
+  }
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: 9999;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    background-repeat: repeat; background-size: 256px 256px; opacity: 0.4;
+  }
+
+  .top-bar {
+    display: flex; align-items: center; gap: 16px;
+    padding: 16px 24px; border-bottom: 1px solid #1e1e22;
+  }
+  .top-bar a { color: #6e6d6a; text-decoration: none; font-size: 13px; transition: color 0.2s; }
+  .top-bar a:hover { color: #e8e6e3; }
+  .top-bar h1 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; font-size: 20px; }
+  .top-bar .status { font-size: 12px; color: #6e6d6a; margin-left: auto; }
+  .threshold-wrap {
+    display: flex; align-items: center; gap: 8px; margin-left: 16px;
+  }
+  .threshold-wrap label { font-size: 11px; color: #6e6d6a; }
+  .threshold-wrap input[type=range] {
+    width: 100px; -webkit-appearance: none; appearance: none;
+    height: 3px; background: #2a2a2e; border-radius: 2px; outline: none; cursor: pointer;
+  }
+  .threshold-wrap input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 10px; height: 10px; border-radius: 50%; background: #c4704b; cursor: pointer;
+  }
+  .threshold-val { font-size: 11px; color: #c4704b; font-variant-numeric: tabular-nums; min-width: 32px; }
+
+  .main { position: relative; height: calc(100vh - 57px - 56px); overflow: hidden; }
+  .main canvas { display: block; width: 100%; height: 100%; }
+
+  /* Detail panel */
+  .detail-panel {
+    position: absolute; top: 0; right: 0; bottom: 0; width: 300px;
+    background: rgba(14,14,16,0.95); border-left: 1px solid #1e1e22;
+    display: flex; flex-direction: column;
+    transform: translateX(100%); transition: transform 0.25s ease;
+    z-index: 100;
+  }
+  .detail-panel.open { transform: translateX(0); }
+  .dp-header {
+    padding: 16px 20px; border-bottom: 1px solid #1e1e22;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .dp-name { font-size: 14px; font-weight: 500; flex: 1; }
+  .dp-count { font-size: 11px; color: #6e6d6a; }
+  .dp-close {
+    background: none; border: none; color: #4a4a4a; cursor: pointer;
+    font-size: 16px; padding: 2px 6px;
+  }
+  .dp-close:hover { color: #e8e6e3; }
+  .dp-section-label {
+    padding: 10px 20px 6px; font-size: 10px; color: #6e6d6a;
+    text-transform: uppercase; letter-spacing: 0.5px;
+  }
+  .dp-tracks { flex: 1; overflow-y: auto; padding: 4px 0; }
+  .dp-tracks::-webkit-scrollbar { width: 4px; }
+  .dp-tracks::-webkit-scrollbar-thumb { background: #2a2a2e; border-radius: 2px; }
+  .dp-track {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 20px; cursor: pointer; transition: background 0.1s;
+    border-bottom: 1px solid #141416;
+  }
+  .dp-track:hover { background: rgba(196,112,75,0.06); }
+  .dp-track.playing { background: rgba(196,112,75,0.1); }
+  .dp-track-num { font-size: 10px; color: #3a3a3a; width: 16px; text-align: right; }
+  .dp-track.playing .dp-track-num { color: #c4704b; }
+  .dp-track-info { flex: 1; min-width: 0; }
+  .dp-track-title { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dp-track-meta { font-size: 10px; color: #5a5a58; }
+  .dp-conn-pct { font-size: 10px; color: #c4704b; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+  /* Player */
+  .player-bar {
+    display: flex; align-items: center; gap: 12px;
+    height: 56px; padding: 0 24px;
+    border-top: 1px solid #1e1e22; background: #141416; flex-shrink: 0;
+  }
+  .player-btn {
+    background: none; border: none; cursor: pointer;
+    color: #888; padding: 4px; transition: color 0.15s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .player-btn:hover { color: #e8e6e3; }
+  .player-btn svg { width: 20px; height: 20px; fill: currentColor; }
+  .player-btn.play-btn svg { width: 24px; height: 24px; }
+  .player-track-info { flex: 1; min-width: 0; }
+  .player-track-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .player-track-meta { font-size: 11px; color: #5a5a58; margin-top: 1px; }
+  .player-seek {
+    flex: 1; max-width: 280px; -webkit-appearance: none; appearance: none;
+    height: 3px; background: #2a2a2e; border-radius: 2px; outline: none; cursor: pointer;
+  }
+  .player-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; border-radius: 50%; background: #c4704b; cursor: pointer; }
+  .player-time { font-size: 11px; color: #5a5a58; font-variant-numeric: tabular-nums; min-width: 80px; text-align: right; }
+  .player-idle { font-size: 12px; color: #4a4a4a; }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <a href="index.html">&larr; Prototypes</a>
+  <h1>Sonic Chord</h1>
+  <div class="threshold-wrap">
+    <label>Similarity</label>
+    <input type="range" id="threshold" min="70" max="95" value="82" step="1">
+    <span class="threshold-val" id="threshold-val">0.82</span>
+  </div>
+  <span class="status" id="status">Loading...</span>
+</div>
+
+<div class="main" id="main">
+  <canvas id="chord"></canvas>
+
+  <div class="detail-panel" id="detail-panel">
+    <div class="dp-header">
+      <span class="dp-name" id="dp-name"></span>
+      <span class="dp-count" id="dp-count"></span>
+      <button class="dp-close" id="dp-close">&times;</button>
+    </div>
+    <div class="dp-tracks" id="dp-tracks"></div>
+  </div>
+</div>
+
+<div class="player-bar">
+  <button class="player-btn" id="prev-btn">
+    <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+  </button>
+  <button class="player-btn play-btn" id="play-btn">
+    <svg viewBox="0 0 24 24" id="play-icon"><path d="M8 5v14l11-7z"/></svg>
+  </button>
+  <button class="player-btn" id="next-btn">
+    <svg viewBox="0 0 24 24"><path d="M16 18h2V6h-2zM6 18l8.5-6L6 6z"/></svg>
+  </button>
+  <div class="player-track-info" id="player-info">
+    <span class="player-idle">Select artists on the chord diagram to explore</span>
+  </div>
+  <input type="range" class="player-seek" id="seek-bar" min="0" max="100" value="0">
+  <span class="player-time" id="player-time"></span>
+</div>
+
+<script>
+// ── CLS dimensions ──
+var CLS_KEYS = [
+  'happy','sad','relaxed','aggressive','party','acoustic',
+  'danceable','instrumental','vocal','tonal','atonal',
+  'radiant','somber','brilliant','warm',
+  'energetic','still','hypnotic','varied','contemplative','restless'
+];
+
+var ECOLORS = {
+  energetic: [196,112,75], hypnotic: [139,107,155], contemplative: [107,123,165],
+  happy: [196,176,75], relaxed: [107,155,123], somber: [90,104,136],
+  aggressive: [185,80,80], acoustic: [155,140,107], danceable: [210,120,90],
+  instrumental: [115,150,175], radiant: [210,185,120], warm: [175,140,105]
+};
+
+// ── State ──
+var allTracks = [];
+var artistList = [];    // top 25: { name, count, tracks, vector, color }
+var simMatrix = [];     // [i][j] cosine similarity
+var threshold = 0.82;
+var selectedIdx = -1;
+var hoveredIdx = -1;
+var connectedPair = null; // { a, b } indices for shared playlist
+var playlist = [];
+var currentIndex = -1;
+
+// ── Canvas ──
+var canvas = document.getElementById('chord');
+var ctx = canvas.getContext('2d');
+var mainEl = document.getElementById('main');
+var cw, ch, cx, cy, radius;
+
+function resizeCanvas() {
+  var rect = mainEl.getBoundingClientRect();
+  canvas.width = rect.width * devicePixelRatio;
+  canvas.height = rect.height * devicePixelRatio;
+  canvas.style.width = rect.width + 'px';
+  canvas.style.height = rect.height + 'px';
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  cw = rect.width; ch = rect.height;
+  cx = cw / 2; cy = ch / 2;
+  radius = Math.min(cx, cy) - 120;
+  draw();
+}
+
+// ── Build data ──
+function buildArtists() {
+  var map = {};
+  for (var i = 0; i < allTracks.length; i++) {
+    var t = allTracks[i];
+    if (!map[t.artist]) map[t.artist] = { name: t.artist, count: 0, tracks: [], sums: new Array(CLS_KEYS.length).fill(0) };
+    var a = map[t.artist];
+    a.count++; a.tracks.push(t);
+    for (var j = 0; j < CLS_KEYS.length; j++) a.sums[j] += (t[CLS_KEYS[j]] || 0);
+  }
+  var all = Object.values(map).filter(function(a) { return a.count >= 3; });
+  all.sort(function(a, b) { return b.count - a.count; });
+  artistList = all.slice(0, 25);
+  for (var i = 0; i < artistList.length; i++) {
+    var a = artistList[i];
+    a.vector = a.sums.map(function(s) { return s / a.count; });
+    a.color = blendColor(a.vector);
+  }
+}
+
+function blendColor(vec) {
+  var r = 0, g = 0, b = 0, total = 0;
+  var keys = Object.keys(ECOLORS);
+  for (var i = 0; i < keys.length; i++) {
+    var idx = CLS_KEYS.indexOf(keys[i]);
+    if (idx < 0) continue;
+    var val = vec[idx] || 0;
+    if (val > 0.05) {
+      var c = ECOLORS[keys[i]];
+      r += c[0] * val; g += c[1] * val; b += c[2] * val;
+      total += val;
+    }
+  }
+  if (total > 0) { r /= total; g /= total; b /= total; }
+  else { r = 140; g = 140; b = 150; }
+  return [Math.round(r), Math.round(g), Math.round(b)];
+}
+
+function cosineSim(a, b) {
+  var dot = 0, magA = 0, magB = 0;
+  for (var i = 0; i < a.length; i++) { dot += a[i]*b[i]; magA += a[i]*a[i]; magB += b[i]*b[i]; }
+  return dot / (Math.sqrt(magA) * Math.sqrt(magB) + 0.0001);
+}
+
+function buildSimMatrix() {
+  var n = artistList.length;
+  simMatrix = [];
+  for (var i = 0; i < n; i++) {
+    simMatrix[i] = [];
+    for (var j = 0; j < n; j++) {
+      simMatrix[i][j] = i === j ? 1 : cosineSim(artistList[i].vector, artistList[j].vector);
+    }
+  }
+}
+
+// ── Arc layout ──
+var GAP = 0.0175; // 1 degree gap
+
+function arcForArtist(i) {
+  var n = artistList.length;
+  var totalGap = n * GAP;
+  var arcLen = (Math.PI * 2 - totalGap) / n;
+  var start = -Math.PI / 2 + i * (arcLen + GAP);
+  return { start: start, end: start + arcLen, mid: start + arcLen / 2 };
+}
+
+// ── Drawing ──
+function draw() {
+  if (!cw || !artistList.length) return;
+  ctx.clearRect(0, 0, cw, ch);
+
+  // Radial gradient background
+  var grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(cw, ch) * 0.7);
+  grad.addColorStop(0, '#12121a');
+  grad.addColorStop(1, '#0a0a0f');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, cw, ch);
+
+  // Faint circle outline
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  var n = artistList.length;
+  var connectionCount = 0;
+
+  // ── Draw chords ──
+  for (var i = 0; i < n; i++) {
+    for (var j = i + 1; j < n; j++) {
+      var sim = simMatrix[i][j];
+      if (sim < threshold) continue;
+      connectionCount++;
+
+      var arcI = arcForArtist(i);
+      var arcJ = arcForArtist(j);
+      var maxBand = 0.07; // ~4 degrees in radians
+      var bandI = sim * maxBand;
+      var bandJ = sim * maxBand;
+
+      var isActive = selectedIdx >= 0 && (i === selectedIdx || j === selectedIdx);
+      var isFaded = selectedIdx >= 0 && !isActive;
+
+      var alpha;
+      if (isActive) alpha = 0.15 + sim * 0.35;
+      else if (isFaded) alpha = 0.02;
+      else alpha = 0.06 + sim * 0.12;
+
+      // Blend colors of both artists
+      var cI = artistList[i].color, cJ = artistList[j].color;
+      var cr = Math.round((cI[0] + cJ[0]) / 2);
+      var cg = Math.round((cI[1] + cJ[1]) / 2);
+      var cb = Math.round((cI[2] + cJ[2]) / 2);
+
+      // Band endpoints on circumference
+      var iA1 = arcI.mid - bandI / 2, iA2 = arcI.mid + bandI / 2;
+      var jA1 = arcJ.mid - bandJ / 2, jA2 = arcJ.mid + bandJ / 2;
+
+      var ix1 = cx + Math.cos(iA1) * radius, iy1 = cy + Math.sin(iA1) * radius;
+      var ix2 = cx + Math.cos(iA2) * radius, iy2 = cy + Math.sin(iA2) * radius;
+      var jx1 = cx + Math.cos(jA1) * radius, jy1 = cy + Math.sin(jA1) * radius;
+      var jx2 = cx + Math.cos(jA2) * radius, jy2 = cy + Math.sin(jA2) * radius;
+
+      ctx.beginPath();
+      ctx.moveTo(ix1, iy1);
+      ctx.quadraticCurveTo(cx, cy, jx1, jy1);
+      ctx.lineTo(jx2, jy2);
+      ctx.quadraticCurveTo(cx, cy, ix2, iy2);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(' + cr + ',' + cg + ',' + cb + ',' + alpha + ')';
+      ctx.fill();
+    }
+  }
+
+  // ── Draw artist arcs ──
+  for (var i = 0; i < n; i++) {
+    var arc = arcForArtist(i);
+    var c = artistList[i].color;
+    var isSelected = i === selectedIdx;
+    var isHovered = i === hoveredIdx;
+    var isConnected = selectedIdx >= 0 && i !== selectedIdx && simMatrix[selectedIdx][i] >= threshold;
+    var lw = isSelected ? 12 : isHovered ? 10 : 8;
+    var al = isSelected ? 1 : isHovered ? 0.9 : isConnected ? 0.8 : selectedIdx >= 0 ? 0.25 : 0.7;
+
+    if (isSelected || isHovered) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, arc.start, arc.end);
+      ctx.strokeStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.15)';
+      ctx.lineWidth = lw + 8;
+      ctx.stroke();
+    }
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, arc.start, arc.end);
+    ctx.strokeStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + al + ')';
+    ctx.lineWidth = lw;
+    ctx.lineCap = 'butt';
+    ctx.stroke();
+
+    // ── Labels ──
+    var labelR = radius + 18;
+    var angle = arc.mid;
+    var lx = cx + Math.cos(angle) * labelR;
+    var ly = cy + Math.sin(angle) * labelR;
+    var flip = angle > Math.PI / 2 || angle < -Math.PI / 2;
+
+    var labelAlpha = isSelected || isHovered ? 1 : isConnected ? 0.7 : selectedIdx >= 0 ? 0.2 : 0.45;
+
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(flip ? angle + Math.PI : angle);
+    ctx.textAlign = flip ? 'right' : 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = (isSelected || isHovered ? '500 ' : '') + '10px system-ui';
+    ctx.fillStyle = 'rgba(232,230,227,' + labelAlpha + ')';
+    ctx.fillText(truncate(artistList[i].name, 20), 0, 0);
+
+    // Similarity % label for connected artists when one is selected
+    if (selectedIdx >= 0 && isConnected) {
+      var pct = (simMatrix[selectedIdx][i] * 100).toFixed(0) + '%';
+      ctx.font = '9px system-ui';
+      ctx.fillStyle = 'rgba(196,112,75,0.7)';
+      var nameW = ctx.measureText(truncate(artistList[i].name, 20)).width;
+      ctx.font = '9px system-ui';
+      ctx.fillText(pct, (flip ? -nameW - 6 : nameW + 6), 0);
+    }
+    ctx.restore();
+  }
+
+  // ── Selected artist name in center ──
+  if (selectedIdx >= 0) {
+    var sel = artistList[selectedIdx];
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '500 14px system-ui';
+    ctx.fillStyle = 'rgba(' + sel.color[0] + ',' + sel.color[1] + ',' + sel.color[2] + ',0.9)';
+    ctx.fillText(sel.name, cx, cy - 10);
+    ctx.font = '10px system-ui';
+    ctx.fillStyle = '#6e6d6a';
+    ctx.fillText(sel.count + ' tracks', cx, cy + 8);
+  }
+
+  // Update status
+  document.getElementById('status').textContent = n + ' artists \u00b7 ' + connectionCount + ' connections';
+}
+
+function truncate(s, max) {
+  return s.length > max ? s.substring(0, max - 1) + '\u2026' : s;
+}
+
+// ── Hit testing ──
+function hitArtistByAngle(mx, my) {
+  var dx = mx - cx, dy = my - cy;
+  var dist = Math.sqrt(dx * dx + dy * dy);
+  if (Math.abs(dist - radius) > 30) return -1;
+  var angle = Math.atan2(dy, dx);
+  for (var i = 0; i < artistList.length; i++) {
+    var arc = arcForArtist(i);
+    if (angleInArc(angle, arc.start, arc.end)) return i;
+  }
+  return -1;
+}
+
+function angleInArc(a, start, end) {
+  // Normalize angles to [0, 2PI)
+  a = ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  start = ((start % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  end = ((end % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  if (start <= end) return a >= start && a <= end;
+  return a >= start || a <= end;
+}
+
+function isInsideCircle(mx, my) {
+  var dx = mx - cx, dy = my - cy;
+  return Math.sqrt(dx * dx + dy * dy) < radius - 30;
+}
+
+// ── Mouse interaction ──
+canvas.addEventListener('mousemove', function(e) {
+  var rect = canvas.getBoundingClientRect();
+  var mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  var hit = hitArtistByAngle(mx, my);
+  if (hit !== hoveredIdx) {
+    hoveredIdx = hit;
+    canvas.style.cursor = hit >= 0 ? 'pointer' : 'default';
+    draw();
+  }
+});
+
+canvas.addEventListener('mouseleave', function() {
+  if (hoveredIdx !== -1) { hoveredIdx = -1; draw(); }
+});
+
+canvas.addEventListener('click', function(e) {
+  var rect = canvas.getBoundingClientRect();
+  var mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  var hit = hitArtistByAngle(mx, my);
+
+  if (hit >= 0) {
+    if (selectedIdx >= 0 && hit !== selectedIdx && simMatrix[selectedIdx][hit] >= threshold) {
+      // Tapped a connected artist: play shared playlist
+      playSharedPlaylist(selectedIdx, hit);
+      return;
+    }
+    selectArtist(hit);
+  } else if (isInsideCircle(mx, my)) {
+    deselectArtist();
+  }
+});
+
+// Touch support
+canvas.addEventListener('touchend', function(e) {
+  e.preventDefault();
+  var touch = e.changedTouches[0];
+  var rect = canvas.getBoundingClientRect();
+  var mx = touch.clientX - rect.left, my = touch.clientY - rect.top;
+  var hit = hitArtistByAngle(mx, my);
+  if (hit >= 0) {
+    if (selectedIdx >= 0 && hit !== selectedIdx && simMatrix[selectedIdx][hit] >= threshold) {
+      playSharedPlaylist(selectedIdx, hit);
+      return;
+    }
+    selectArtist(hit);
+  } else if (isInsideCircle(mx, my)) {
+    deselectArtist();
+  }
+}, { passive: false });
+
+// ── Selection ──
+function selectArtist(idx) {
+  selectedIdx = idx;
+  connectedPair = null;
+  showDetailPanel(idx);
+  draw();
+}
+
+function deselectArtist() {
+  selectedIdx = -1;
+  connectedPair = null;
+  document.getElementById('detail-panel').classList.remove('open');
+  draw();
+}
+
+// ── Detail panel ──
+function showDetailPanel(idx) {
+  var artist = artistList[idx];
+  document.getElementById('dp-name').textContent = artist.name;
+  document.getElementById('dp-count').textContent = artist.count + ' tracks';
+
+  var html = '<div class="dp-section-label">Connections</div>';
+
+  // Build sorted connections
+  var conns = [];
+  for (var j = 0; j < artistList.length; j++) {
+    if (j === idx) continue;
+    var sim = simMatrix[idx][j];
+    if (sim >= threshold) conns.push({ idx: j, sim: sim });
+  }
+  conns.sort(function(a, b) { return b.sim - a.sim; });
+
+  for (var i = 0; i < conns.length; i++) {
+    var cn = conns[i];
+    var a = artistList[cn.idx];
+    var c = a.color;
+    html += '<div class="dp-track" data-conn="' + cn.idx + '">' +
+      '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:rgb(' + c.join(',') + ');flex-shrink:0"></span>' +
+      '<div class="dp-track-info">' +
+        '<div class="dp-track-title">' + esc(a.name) + '</div>' +
+        '<div class="dp-track-meta">' + a.count + ' tracks</div>' +
+      '</div>' +
+      '<span class="dp-conn-pct">' + (cn.sim * 100).toFixed(0) + '%</span>' +
+    '</div>';
+  }
+
+  if (!conns.length) {
+    html += '<div style="padding:12px 20px;font-size:11px;color:#4a4a4a">No connections at this threshold</div>';
+  }
+
+  document.getElementById('dp-tracks').innerHTML = html;
+  document.getElementById('detail-panel').classList.add('open');
+
+  // Click handlers for connections
+  document.querySelectorAll('#dp-tracks .dp-track[data-conn]').forEach(function(row) {
+    row.addEventListener('click', function() {
+      var connIdx = parseInt(row.dataset.conn);
+      playSharedPlaylist(idx, connIdx);
+    });
+  });
+}
+
+document.getElementById('dp-close').addEventListener('click', function(e) {
+  e.stopPropagation();
+  deselectArtist();
+});
+
+// ── Shared emotional playlist ──
+function playSharedPlaylist(idxA, idxB) {
+  connectedPair = { a: idxA, b: idxB };
+  var aVec = artistList[idxA].vector;
+  var bVec = artistList[idxB].vector;
+  var avgVec = aVec.map(function(v, i) { return (v + bVec[i]) / 2; });
+
+  // Collect all tracks from both artists
+  var pool = artistList[idxA].tracks.concat(artistList[idxB].tracks);
+
+  // Score each track by dot product with averaged vector
+  var scored = pool.map(function(track) {
+    var score = 0;
+    for (var i = 0; i < CLS_KEYS.length; i++) {
+      score += (track[CLS_KEYS[i]] || 0) * avgVec[i];
+    }
+    return { track: track, score: score };
+  });
+  scored.sort(function(a, b) { return b.score - a.score; });
+
+  playlist = scored.map(function(s) { return s.track; });
+  currentIndex = -1;
+
+  // Update panel to show shared playlist
+  var html = '<div class="dp-section-label">Shared space: ' + esc(artistList[idxA].name) +
+    ' + ' + esc(artistList[idxB].name) + '</div>';
+
+  for (var i = 0; i < playlist.length; i++) {
+    var t = playlist[i];
+    html += '<div class="dp-track" data-idx="' + i + '">' +
+      '<span class="dp-track-num">' + (i + 1) + '</span>' +
+      '<div class="dp-track-info">' +
+        '<div class="dp-track-title">' + esc(t.title) + '</div>' +
+        '<div class="dp-track-meta">' + esc(t.artist) + ' \u00b7 ' + esc(t.album) + '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  document.getElementById('dp-tracks').innerHTML = html;
+
+  document.querySelectorAll('#dp-tracks .dp-track[data-idx]').forEach(function(row) {
+    row.addEventListener('click', function() {
+      playIndex(parseInt(row.dataset.idx));
+    });
+  });
+
+  playIndex(0);
+}
+
+// ── Threshold control ──
+var thresholdInput = document.getElementById('threshold');
+var thresholdVal = document.getElementById('threshold-val');
+
+thresholdInput.addEventListener('input', function() {
+  threshold = parseInt(thresholdInput.value) / 100;
+  thresholdVal.textContent = threshold.toFixed(2);
+  if (selectedIdx >= 0) showDetailPanel(selectedIdx);
+  draw();
+});
+
+// ── Audio ──
+var audio = new Audio();
+audio.addEventListener('ended', function() { playIndex(currentIndex + 1); });
+var seeking = false;
+var seekBar = document.getElementById('seek-bar');
+seekBar.addEventListener('mousedown', function() { seeking = true; });
+seekBar.addEventListener('touchstart', function() { seeking = true; });
+seekBar.addEventListener('change', function() {
+  if (audio.duration) audio.currentTime = (seekBar.value / 100) * audio.duration;
+  seeking = false;
+});
+audio.addEventListener('timeupdate', function() {
+  var el = document.getElementById('player-time');
+  if (!audio.duration) { el.textContent = ''; return; }
+  if (!seeking) seekBar.value = (audio.currentTime / audio.duration) * 100;
+  el.textContent = fmtTime(audio.currentTime) + ' / ' + fmtTime(audio.duration);
+});
+audio.addEventListener('play', updatePlayIcon);
+audio.addEventListener('pause', updatePlayIcon);
+
+function fmtTime(s) { return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); }
+function updatePlayIcon() {
+  document.getElementById('play-icon').innerHTML = audio.paused
+    ? '<path d="M8 5v14l11-7z"/>'
+    : '<path d="M6 19h4V5H6zm8-14v14h4V5z"/>';
+}
+
+function playIndex(idx) {
+  if (!playlist.length) return;
+  if (idx < 0) idx = 0;
+  if (idx >= playlist.length) { audio.pause(); return; }
+  currentIndex = idx;
+  var t = playlist[idx];
+  audio.src = '/music/' + encodeURI(t.file.replace(/.*\/music\//, ''));
+  audio.play();
+  document.getElementById('player-info').innerHTML =
+    '<div class="player-track-title">' + esc(t.title) + '</div>' +
+    '<div class="player-track-meta">' + esc(t.artist) + ' &middot; ' + esc(t.album) + '</div>';
+  // Highlight playing track in panel
+  document.querySelectorAll('#dp-tracks .dp-track[data-idx]').forEach(function(row) {
+    row.classList.toggle('playing', parseInt(row.dataset.idx) === idx);
+  });
+}
+
+document.getElementById('play-btn').addEventListener('click', function() {
+  if (!audio.src && playlist.length) { playIndex(0); return; }
+  if (!audio.src) return;
+  audio.paused ? audio.play() : audio.pause();
+});
+document.getElementById('prev-btn').addEventListener('click', function() {
+  if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+  playIndex(currentIndex - 1);
+});
+document.getElementById('next-btn').addEventListener('click', function() { playIndex(currentIndex + 1); });
+
+function esc(s) { var d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+
+// ── Init ──
+async function init() {
+  try {
+    var res = await fetch('/api/tracks');
+    var data = await res.json();
+    allTracks = Array.isArray(data) ? data : (data.tracks || []);
+    document.getElementById('status').textContent = 'Computing ' + allTracks.length + ' tracks...';
+
+    buildArtists();
+    buildSimMatrix();
+
+    resizeCanvas();
+  } catch (e) {
+    document.getElementById('status').textContent = 'Failed to load';
+  }
+}
+
+window.addEventListener('resize', resizeCanvas);
+init();
+</script>
+</body>
+</html>

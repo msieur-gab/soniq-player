@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Soniq Lab — Sonic Prism</title>
+<style>
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #0a0a0f; color: #e8e6e3;
+    height: 100vh; overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    -webkit-user-select: none; user-select: none;
+  }
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: 9999;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    background-repeat: repeat; background-size: 256px 256px; opacity: 0.4;
+  }
+
+  .top-bar {
+    display: flex; align-items: center; gap: 16px;
+    padding: 16px 24px; border-bottom: 1px solid #1e1e22;
+    height: 57px;
+  }
+  .top-bar a { color: #6e6d6a; text-decoration: none; font-size: 13px; transition: color 0.2s; }
+  .top-bar a:hover { color: #e8e6e3; }
+  .top-bar h1 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; font-size: 20px; flex: 1; }
+  .top-bar .status { font-size: 12px; color: #6e6d6a; }
+
+  .prism-area {
+    height: calc(100vh - 57px - 56px);
+    position: relative; overflow: hidden;
+    touch-action: none;
+  }
+  canvas { display: block; touch-action: none; }
+
+  .hint {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center; pointer-events: none;
+    transition: opacity 1s ease; z-index: 5;
+  }
+  .hint-main { font-size: 14px; color: #4a4a4a; margin-bottom: 8px; }
+  .hint-sub { font-size: 11px; color: #2a2a2e; line-height: 1.8; }
+  .hint.hidden { opacity: 0; pointer-events: none; }
+
+  /* --- Player --- */
+  .player-bar {
+    display: flex; align-items: center; gap: 12px;
+    height: 56px; padding: 0 24px;
+    border-top: 1px solid #1e1e22; background: #141416;
+  }
+  .player-btn {
+    background: none; border: none; cursor: pointer;
+    color: #888; padding: 4px; transition: color 0.15s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .player-btn:hover { color: #e8e6e3; }
+  .player-btn svg { width: 20px; height: 20px; fill: currentColor; }
+  .player-btn.play-btn svg { width: 24px; height: 24px; }
+  .player-track-info { flex: 1; min-width: 0; }
+  .player-track-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .player-track-meta { font-size: 11px; color: #5a5a58; margin-top: 1px; }
+  .player-seek {
+    flex: 1; max-width: 280px; -webkit-appearance: none; appearance: none;
+    height: 3px; background: #2a2a2e; border-radius: 2px; outline: none; cursor: pointer;
+  }
+  .player-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; border-radius: 50%; background: #c4704b; cursor: pointer; }
+  .player-time { font-size: 11px; color: #5a5a58; font-variant-numeric: tabular-nums; min-width: 80px; text-align: right; }
+  .player-idle { font-size: 12px; color: #4a4a4a; }
+
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <a href="index.html">&larr; Prototypes</a>
+  <h1>Sonic Prism</h1>
+  <span class="status" id="status">Loading...</span>
+</div>
+
+<div class="prism-area" id="prism-area">
+  <canvas id="prism"></canvas>
+  <div class="hint" id="hint">
+    <div class="hint-main">Touch a strip to filter by that dimension</div>
+    <div class="hint-sub">
+      Each finger on a different strip narrows the selection<br>
+      Two fingers on the same strip defines a range<br>
+      Tap a dot to play
+    </div>
+  </div>
+</div>
+
+<div class="player-bar">
+  <button class="player-btn" id="prev-btn">
+    <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+  </button>
+  <button class="player-btn play-btn" id="play-btn">
+    <svg viewBox="0 0 24 24" id="play-icon"><path d="M8 5v14l11-7z"/></svg>
+  </button>
+  <button class="player-btn" id="next-btn">
+    <svg viewBox="0 0 24 24"><path d="M16 18h2V6h-2zM6 18l8.5-6L6 6z"/></svg>
+  </button>
+  <div class="player-track-info" id="player-info">
+    <span class="player-idle">Touch the prism to begin</span>
+  </div>
+  <input type="range" class="player-seek" id="seek-bar" min="0" max="100" value="0">
+  <span class="player-time" id="player-time"></span>
+</div>
+
+<script>
+// ── Dimensions ──
+var DIMS = [
+  { key: 'valence',       label: 'Valence',       lo: 'sad',       hi: 'happy' },
+  { key: 'arousal',       label: 'Arousal',        lo: 'calm',      hi: 'intense' },
+  { key: 'radiant',       label: 'Radiant',        lo: 'somber',    hi: 'bright' },
+  { key: 'energetic',     label: 'Energetic',      lo: 'still',     hi: 'active' },
+  { key: 'hypnotic',      label: 'Hypnotic',       lo: 'varied',    hi: 'hypnotic' },
+  { key: 'danceable',     label: 'Danceable',      lo: 'static',    hi: 'groovy' },
+  { key: 'contemplative', label: 'Contemplative',  lo: 'restless',  hi: 'reflective' }
+];
+
+var LABEL_PAD = 110;
+var RIGHT_PAD = 50;
+var STRIP_PAD = 10;
+var TOLERANCE = 0.07;
+var PI2 = Math.PI * 2;
+
+// ── State ──
+var allTracks = [];
+var trackColors = [];
+var dotPositions = []; // [trackIdx][dimIdx] = {x, y}
+var strips = [];       // [{y, height}]
+var highlighted = [];  // track indices matching all constraints
+var highlightedSet = new Set();
+
+var playingIdx = -1;
+var playlist = [];
+var currentPlaylistIdx = -1;
+var hoveredIdx = -1;
+var hoveredStrip = -1;
+
+// Touch & mouse
+var touchData = new Map();
+var mouseSelections = new Map(); // stripIdx → {min, max, cx, cy}
+var mouseDown = false;
+var mouseDownStrip = -1;
+var mouseDownValue = 0;
+var mouseStartX = 0, mouseStartY = 0, mouseMoved = false;
+
+// Canvas
+var canvas = document.getElementById('prism');
+var ctx = canvas.getContext('2d');
+var prismArea = document.getElementById('prism-area');
+var W = 0, H = 0;
+
+// ── Helpers ──
+function esc(s) { var d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+function fmtTime(s) { return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); }
+
+function dimNorm(track, key) {
+  var v = track[key];
+  if (v === undefined || v === null) return 0.5;
+  if (key === 'valence' || key === 'arousal') return (v - 1) / 8;
+  return v;
+}
+
+function computeColor(t) {
+  var warmth = ((t.valence || 5) - 1) / 8 * 0.4 + (t.radiant || 0.5) * 0.35 + (t.happy || 0.2) * 0.25;
+  var hue = 220 - warmth * 200;
+  if (hue < 0) hue += 360;
+  var energy = ((t.arousal || 5) - 1) / 8;
+  var sat = 28 + energy * 42;
+  var light = 42 + (t.radiant || 0.5) * 18;
+  return 'hsl(' + Math.round(hue) + ',' + Math.round(sat) + '%,' + Math.round(light) + '%)';
+}
+
+function valueToX(val) {
+  return LABEL_PAD + Math.max(0, Math.min(1, val)) * (W - LABEL_PAD - RIGHT_PAD);
+}
+
+function xToValue(sx) {
+  return Math.max(0, Math.min(1, (sx - LABEL_PAD) / (W - LABEL_PAD - RIGHT_PAD)));
+}
+
+function getStripAt(sy) {
+  for (var i = 0; i < strips.length; i++) {
+    if (sy >= strips[i].y && sy < strips[i].y + strips[i].height) return i;
+  }
+  return -1;
+}
+
+// ── Layout ──
+function computeLayout() {
+  strips = [];
+  var stripH = H / DIMS.length;
+  for (var i = 0; i < DIMS.length; i++) {
+    strips.push({ y: i * stripH, height: stripH });
+  }
+}
+
+function computeDotPositions() {
+  dotPositions = [];
+  for (var i = 0; i < allTracks.length; i++) {
+    var row = [];
+    for (var d = 0; d < DIMS.length; d++) {
+      var val = dimNorm(allTracks[i], DIMS[d].key);
+      var jitter = ((i * 7919 + d * 131) % 100) / 100;
+      row.push({
+        x: valueToX(val),
+        y: strips[d].y + STRIP_PAD + jitter * (strips[d].height - 2 * STRIP_PAD)
+      });
+    }
+    dotPositions.push(row);
+  }
+}
+
+// ── Selection logic ──
+function getActiveTouches() {
+  var result = [];
+  touchData.forEach(function(td) {
+    result.push({ sx: td.sx, sy: td.sy });
+  });
+  return result;
+}
+
+function computeConstraints() {
+  var constraints = [];
+
+  // Touch-based constraints
+  var touchesByStrip = {};
+  touchData.forEach(function(td) {
+    var s = getStripAt(td.sy);
+    if (s < 0) return;
+    if (!touchesByStrip[s]) touchesByStrip[s] = [];
+    touchesByStrip[s].push(xToValue(td.sx));
+  });
+
+  for (var s in touchesByStrip) {
+    var vals = touchesByStrip[s];
+    s = parseInt(s);
+    if (vals.length === 1) {
+      constraints.push({ dim: s, min: vals[0] - TOLERANCE, max: vals[0] + TOLERANCE });
+    } else {
+      var lo = Math.min.apply(null, vals);
+      var hi = Math.max.apply(null, vals);
+      constraints.push({ dim: s, min: lo, max: hi });
+    }
+  }
+
+  // Mouse-based constraints
+  mouseSelections.forEach(function(sel, s) {
+    constraints.push({ dim: s, min: sel.min, max: sel.max });
+  });
+
+  return constraints;
+}
+
+function computeHighlighted() {
+  var constraints = computeConstraints();
+  if (constraints.length === 0) {
+    highlighted = [];
+    highlightedSet = new Set();
+    return constraints;
+  }
+
+  highlighted = [];
+  for (var i = 0; i < allTracks.length; i++) {
+    var match = true;
+    for (var c = 0; c < constraints.length; c++) {
+      var val = dimNorm(allTracks[i], DIMS[constraints[c].dim].key);
+      if (val < constraints[c].min || val > constraints[c].max) {
+        match = false;
+        break;
+      }
+    }
+    if (match) highlighted.push(i);
+  }
+  highlightedSet = new Set(highlighted);
+  return constraints;
+}
+
+// ── Rendering ──
+function render() {
+  ctx.clearRect(0, 0, W, H);
+  var time = Date.now() * 0.001;
+  var constraints = computeHighlighted();
+  var hasSelection = constraints.length > 0;
+  var breathe = 0.18 + Math.sin(time * 0.8) * 0.025;
+
+  // ── Strip backgrounds & separators ──
+  for (var d = 0; d < DIMS.length; d++) {
+    var strip = strips[d];
+
+    // Alternating background
+    ctx.fillStyle = d % 2 === 0 ? '#0c0c11' : '#0e0e14';
+    ctx.fillRect(0, strip.y, W, strip.height);
+
+    // Separator
+    ctx.strokeStyle = '#1a1a20';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(LABEL_PAD - 10, strip.y + strip.height);
+    ctx.lineTo(W, strip.y + strip.height);
+    ctx.stroke();
+
+    // Scale marks
+    ctx.strokeStyle = '#14141a';
+    ctx.lineWidth = 1;
+    for (var v = 0; v <= 1; v += 0.25) {
+      var mx = valueToX(v);
+      ctx.beginPath();
+      ctx.moveTo(mx, strip.y + 2);
+      ctx.lineTo(mx, strip.y + strip.height - 2);
+      ctx.stroke();
+    }
+
+    // Dimension label
+    ctx.font = '11px system-ui';
+    ctx.fillStyle = '#6e6d6a';
+    ctx.textAlign = 'left';
+    ctx.fillText(DIMS[d].label, 16, strip.y + strip.height / 2 + 4);
+
+    // Low/high labels
+    ctx.font = '8px system-ui';
+    ctx.fillStyle = '#3a3a3a';
+    ctx.textAlign = 'left';
+    ctx.fillText(DIMS[d].lo, LABEL_PAD + 2, strip.y + strip.height - 4);
+    ctx.textAlign = 'right';
+    ctx.fillText(DIMS[d].hi, W - RIGHT_PAD - 2, strip.y + strip.height - 4);
+  }
+
+  // ── Selection bands ──
+  for (var c = 0; c < constraints.length; c++) {
+    var con = constraints[c];
+    var strip = strips[con.dim];
+    var x1 = valueToX(con.min);
+    var x2 = valueToX(con.max);
+
+    // Band fill
+    ctx.fillStyle = 'rgba(196, 112, 75, 0.07)';
+    ctx.fillRect(x1, strip.y, x2 - x1, strip.height);
+
+    // Band edges
+    ctx.strokeStyle = 'rgba(196, 112, 75, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x1, strip.y); ctx.lineTo(x1, strip.y + strip.height);
+    ctx.moveTo(x2, strip.y); ctx.lineTo(x2, strip.y + strip.height);
+    ctx.stroke();
+
+    // Active strip label highlight
+    ctx.font = '11px system-ui';
+    ctx.fillStyle = '#c4704b';
+    ctx.textAlign = 'left';
+    ctx.fillText(DIMS[con.dim].label, 16, strip.y + strip.height / 2 + 4);
+  }
+
+  // ── Inactive dots (batched per strip) ──
+  ctx.globalAlpha = hasSelection ? 0.08 : breathe;
+  ctx.fillStyle = '#4a4a5a';
+  ctx.beginPath();
+  for (var d = 0; d < DIMS.length; d++) {
+    for (var i = 0; i < allTracks.length; i++) {
+      if (highlightedSet.has(i)) continue;
+      if (i === playingIdx) continue;
+      var pos = dotPositions[i][d];
+      ctx.moveTo(pos.x + 1.5, pos.y);
+      ctx.arc(pos.x, pos.y, 1.5, 0, PI2);
+    }
+  }
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  // ── Connecting threads for highlighted tracks ──
+  if (hasSelection && highlighted.length > 0 && highlighted.length < 200) {
+    ctx.beginPath();
+    for (var k = 0; k < highlighted.length; k++) {
+      var idx = highlighted[k];
+      for (var d = 0; d < DIMS.length - 1; d++) {
+        var p1 = dotPositions[idx][d];
+        var p2 = dotPositions[idx][d + 1];
+        var midY = (p1.y + p2.y) / 2;
+        ctx.moveTo(p1.x, p1.y);
+        ctx.bezierCurveTo(p1.x, midY, p2.x, midY, p2.x, p2.y);
+      }
+    }
+    ctx.strokeStyle = 'rgba(196, 112, 75, 0.06)';
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+  }
+
+  // ── Highlighted dots ──
+  if (hasSelection) {
+    for (var d = 0; d < DIMS.length; d++) {
+      for (var k = 0; k < highlighted.length; k++) {
+        var idx = highlighted[k];
+        if (idx === playingIdx) continue;
+        var pos = dotPositions[idx][d];
+
+        // Glow
+        ctx.globalAlpha = 0.3;
+        ctx.fillStyle = trackColors[idx];
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, 4, 0, PI2);
+        ctx.fill();
+
+        // Core
+        ctx.globalAlpha = 0.85;
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, 2.5, 0, PI2);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // ── Playing track (always visible) ──
+  if (playingIdx >= 0) {
+    // Threads
+    ctx.beginPath();
+    for (var d = 0; d < DIMS.length - 1; d++) {
+      var p1 = dotPositions[playingIdx][d];
+      var p2 = dotPositions[playingIdx][d + 1];
+      var midY = (p1.y + p2.y) / 2;
+      ctx.moveTo(p1.x, p1.y);
+      ctx.bezierCurveTo(p1.x, midY, p2.x, midY, p2.x, p2.y);
+    }
+    ctx.strokeStyle = 'rgba(196, 112, 75, 0.25)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Dots with pulse
+    var pulse = 0.5 + Math.sin(time * 3) * 0.3;
+    for (var d = 0; d < DIMS.length; d++) {
+      var pos = dotPositions[playingIdx][d];
+
+      // Aura
+      var grad = ctx.createRadialGradient(pos.x, pos.y, 3, pos.x, pos.y, 12 + pulse * 6);
+      grad.addColorStop(0, 'rgba(196, 112, 75, ' + (0.3 * pulse) + ')');
+      grad.addColorStop(1, 'transparent');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, 12 + pulse * 6, 0, PI2);
+      ctx.fill();
+
+      // Core dot
+      ctx.fillStyle = '#c4704b';
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, 3.5, 0, PI2);
+      ctx.fill();
+
+      // Ring
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, 6, 0, PI2);
+      ctx.strokeStyle = 'rgba(196, 112, 75, ' + (0.4 + pulse * 0.3) + ')';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+
+  // ── Touch indicators ──
+  touchData.forEach(function(td) {
+    ctx.beginPath();
+    ctx.arc(td.sx, td.sy, 5, 0, PI2);
+    ctx.fillStyle = 'rgba(196, 112, 75, 0.5)';
+    ctx.fill();
+  });
+
+  // ── Hover tooltip (mouse) ──
+  if (hoveredIdx >= 0 && hoveredStrip >= 0) {
+    var hp = dotPositions[hoveredIdx][hoveredStrip];
+    var alignRight = hp.x > W * 0.7;
+    ctx.font = '11px system-ui';
+    ctx.fillStyle = '#e8e6e3';
+    ctx.textAlign = alignRight ? 'right' : 'left';
+    var tx = alignRight ? hp.x - 10 : hp.x + 10;
+    ctx.fillText(allTracks[hoveredIdx].title, tx, hp.y - 4);
+    ctx.font = '9px system-ui';
+    ctx.fillStyle = '#6e6d6a';
+    ctx.fillText(allTracks[hoveredIdx].artist, tx, hp.y + 10);
+  }
+
+  // ── Match count ──
+  if (hasSelection) {
+    var countText = highlighted.length + ' / ' + allTracks.length + ' tracks';
+    ctx.font = '11px system-ui';
+    ctx.fillStyle = '#c4704b';
+    ctx.textAlign = 'right';
+    ctx.fillText(countText, W - 16, 18);
+
+    // Active filters count
+    ctx.font = '9px system-ui';
+    ctx.fillStyle = 'rgba(196, 112, 75, 0.5)';
+    ctx.fillText(constraints.length + ' filter' + (constraints.length > 1 ? 's' : ''), W - 16, 32);
+  }
+}
+
+// ── Hit testing ──
+function findNearestOnStrip(sx, sy, maxDist) {
+  var strip = getStripAt(sy);
+  if (strip < 0) return { idx: -1, strip: -1 };
+  var best = -1, bestD2 = maxDist * maxDist;
+  for (var i = 0; i < allTracks.length; i++) {
+    var pos = dotPositions[i][strip];
+    var dx = pos.x - sx, dy = pos.y - sy;
+    var d2 = dx * dx + dy * dy;
+    if (d2 < bestD2) { bestD2 = d2; best = i; }
+  }
+  return { idx: best, strip: strip };
+}
+
+// ── Playlist & Playback ──
+function tapPlay(idx) {
+  playingIdx = idx;
+  var pool = highlighted.length > 1 ? highlighted.slice() : [];
+  if (pool.length === 0) {
+    // Build playlist from emotional neighbors
+    var scored = [];
+    for (var i = 0; i < allTracks.length; i++) {
+      var dist = 0;
+      for (var d = 0; d < DIMS.length; d++) {
+        var va = dimNorm(allTracks[idx], DIMS[d].key);
+        var vb = dimNorm(allTracks[i], DIMS[d].key);
+        dist += (va - vb) * (va - vb);
+      }
+      scored.push({ idx: i, dist: dist });
+    }
+    scored.sort(function(a, b) { return a.dist - b.dist; });
+    pool = scored.slice(0, 30).map(function(s) { return s.idx; });
+  }
+
+  playlist = pool;
+  currentPlaylistIdx = playlist.indexOf(idx);
+  if (currentPlaylistIdx < 0) { playlist.unshift(idx); currentPlaylistIdx = 0; }
+  playTrack(allTracks[idx]);
+}
+
+function playTrack(t) {
+  audio.src = '/music/' + encodeURI(t.file.replace(/.*\/music\//, ''));
+  audio.play();
+  document.getElementById('player-info').innerHTML =
+    '<div class="player-track-title">' + esc(t.title) + '</div>' +
+    '<div class="player-track-meta">' + esc(t.artist) + ' \u00b7 ' + esc(t.album) + '</div>';
+}
+
+function playIndex(idx) {
+  if (idx < 0 || idx >= playlist.length) return;
+  currentPlaylistIdx = idx;
+  playingIdx = playlist[idx];
+  playTrack(allTracks[playingIdx]);
+}
+
+// ── Audio ──
+var audio = new Audio();
+audio.addEventListener('ended', function() {
+  if (currentPlaylistIdx >= 0 && currentPlaylistIdx < playlist.length - 1) {
+    playIndex(currentPlaylistIdx + 1);
+  }
+});
+var seeking = false;
+var seekBar = document.getElementById('seek-bar');
+seekBar.addEventListener('mousedown', function() { seeking = true; });
+seekBar.addEventListener('touchstart', function() { seeking = true; });
+seekBar.addEventListener('change', function() {
+  if (audio.duration) audio.currentTime = (seekBar.value / 100) * audio.duration;
+  seeking = false;
+});
+audio.addEventListener('timeupdate', function() {
+  var el = document.getElementById('player-time');
+  if (!audio.duration) { el.textContent = ''; return; }
+  if (!seeking) seekBar.value = (audio.currentTime / audio.duration) * 100;
+  el.textContent = fmtTime(audio.currentTime) + ' / ' + fmtTime(audio.duration);
+});
+audio.addEventListener('play', updatePlayIcon);
+audio.addEventListener('pause', updatePlayIcon);
+
+function updatePlayIcon() {
+  document.getElementById('play-icon').innerHTML = audio.paused
+    ? '<path d="M8 5v14l11-7z"/>'
+    : '<path d="M6 19h4V5H6zm8-14v14h4V5z"/>';
+}
+
+document.getElementById('play-btn').addEventListener('click', function() {
+  if (!audio.src && playlist.length) { playIndex(0); return; }
+  if (!audio.src) return;
+  audio.paused ? audio.play() : audio.pause();
+});
+document.getElementById('prev-btn').addEventListener('click', function() {
+  if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+  if (currentPlaylistIdx > 0) playIndex(currentPlaylistIdx - 1);
+});
+document.getElementById('next-btn').addEventListener('click', function() {
+  if (currentPlaylistIdx < playlist.length - 1) playIndex(currentPlaylistIdx + 1);
+});
+
+// ── Mouse input ──
+canvas.addEventListener('mousedown', function(e) {
+  var rect = canvas.getBoundingClientRect();
+  var sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+  mouseDown = true;
+  mouseMoved = false;
+  mouseStartX = sx;
+  mouseStartY = sy;
+  mouseDownStrip = getStripAt(sy);
+  mouseDownValue = xToValue(sx);
+  document.getElementById('hint').classList.add('hidden');
+});
+
+canvas.addEventListener('mousemove', function(e) {
+  var rect = canvas.getBoundingClientRect();
+  var sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+
+  if (mouseDown) {
+    if (Math.hypot(sx - mouseStartX, sy - mouseStartY) > 5) mouseMoved = true;
+    if (mouseMoved && mouseDownStrip >= 0) {
+      var val = xToValue(sx);
+      var lo = Math.min(mouseDownValue, val);
+      var hi = Math.max(mouseDownValue, val);
+      mouseSelections.set(mouseDownStrip, { min: lo, max: hi });
+    }
+    hoveredIdx = -1;
+    hoveredStrip = -1;
+  } else {
+    var hit = findNearestOnStrip(sx, sy, 20);
+    hoveredIdx = hit.idx;
+    hoveredStrip = hit.strip;
+    canvas.style.cursor = hoveredIdx >= 0 ? 'pointer' : 'default';
+  }
+});
+
+canvas.addEventListener('mouseup', function(e) {
+  if (mouseDown && !mouseMoved) {
+    var rect = canvas.getBoundingClientRect();
+    var hit = findNearestOnStrip(e.clientX - rect.left, e.clientY - rect.top, 25);
+    if (hit.idx >= 0) {
+      tapPlay(hit.idx);
+    } else {
+      mouseSelections.clear();
+    }
+  }
+  mouseDown = false;
+});
+
+canvas.addEventListener('mouseleave', function() {
+  mouseDown = false;
+  hoveredIdx = -1;
+  hoveredStrip = -1;
+});
+
+// Double-click to clear all selections
+canvas.addEventListener('dblclick', function() {
+  mouseSelections.clear();
+});
+
+// ── Touch input (multi-touch) ──
+canvas.addEventListener('touchstart', function(e) {
+  e.preventDefault();
+  var rect = canvas.getBoundingClientRect();
+  for (var i = 0; i < e.changedTouches.length; i++) {
+    var t = e.changedTouches[i];
+    var sx = t.clientX - rect.left, sy = t.clientY - rect.top;
+    touchData.set(t.identifier, {
+      startX: sx, startY: sy, startTime: Date.now(), moved: false,
+      sx: sx, sy: sy
+    });
+  }
+  document.getElementById('hint').classList.add('hidden');
+}, { passive: false });
+
+canvas.addEventListener('touchmove', function(e) {
+  e.preventDefault();
+  var rect = canvas.getBoundingClientRect();
+  for (var i = 0; i < e.changedTouches.length; i++) {
+    var t = e.changedTouches[i];
+    var td = touchData.get(t.identifier);
+    if (!td) continue;
+    var sx = t.clientX - rect.left, sy = t.clientY - rect.top;
+    if (Math.hypot(sx - td.startX, sy - td.startY) > 12) td.moved = true;
+    td.sx = sx; td.sy = sy;
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchend', function(e) {
+  e.preventDefault();
+  for (var i = 0; i < e.changedTouches.length; i++) {
+    var t = e.changedTouches[i];
+    var td = touchData.get(t.identifier);
+    if (td) {
+      var elapsed = Date.now() - td.startTime;
+      if (!td.moved && elapsed < 300) {
+        var hit = findNearestOnStrip(td.sx, td.sy, 30);
+        if (hit.idx >= 0) tapPlay(hit.idx);
+      }
+      touchData.delete(t.identifier);
+    }
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchcancel', function(e) {
+  for (var i = 0; i < e.changedTouches.length; i++) {
+    touchData.delete(e.changedTouches[i].identifier);
+  }
+});
+
+// ── Resize ──
+function resize() {
+  var rect = prismArea.getBoundingClientRect();
+  W = rect.width;
+  H = rect.height;
+  canvas.width = W * devicePixelRatio;
+  canvas.height = H * devicePixelRatio;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  computeLayout();
+  if (allTracks.length) computeDotPositions();
+}
+
+// ── Main loop ──
+function animate() {
+  render();
+  requestAnimationFrame(animate);
+}
+
+// ── Init ──
+async function init() {
+  resize();
+
+  try {
+    var res = await fetch('/api/tracks');
+    var data = await res.json();
+    allTracks = Array.isArray(data) ? data : (data.tracks || []);
+    trackColors = allTracks.map(computeColor);
+    document.getElementById('status').textContent = allTracks.length + ' tracks';
+    computeDotPositions();
+  } catch (e) {
+    document.getElementById('status').textContent = 'Failed to load';
+  }
+
+  requestAnimationFrame(animate);
+}
+
+window.addEventListener('resize', resize);
+init();
+</script>
+</body>
+</html>

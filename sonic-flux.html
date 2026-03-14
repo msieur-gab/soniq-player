@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Soniq Lab — Sonic Flux</title>
+<style>
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #0a0a0f; color: #e8e6e3;
+    height: 100vh; overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    -webkit-user-select: none; user-select: none;
+  }
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: 9999;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    background-repeat: repeat; background-size: 256px 256px; opacity: 0.4;
+  }
+
+  .top-bar {
+    display: flex; align-items: center; gap: 16px;
+    padding: 16px 24px; border-bottom: 1px solid #1e1e22; height: 57px;
+  }
+  .top-bar a { color: #6e6d6a; text-decoration: none; font-size: 13px; transition: color 0.2s; }
+  .top-bar a:hover { color: #e8e6e3; }
+  .top-bar h1 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; font-size: 20px; flex: 1; }
+  .top-bar .status { font-size: 12px; color: #6e6d6a; }
+
+  .main { display: flex; height: calc(100vh - 57px - 56px); }
+
+  .flux-area {
+    flex: 0 0 62%; position: relative; overflow: hidden;
+    touch-action: none;
+  }
+  canvas { display: block; touch-action: none; }
+
+  .right-panel {
+    flex: 1; display: flex; flex-direction: column;
+    border-left: 1px solid #1e1e22; min-width: 0;
+  }
+  .panel-header {
+    padding: 12px 16px; border-bottom: 1px solid #1e1e22;
+    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+  }
+  .ph-label { font-size: 11px; color: #6e6d6a; }
+  .ph-count { font-size: 11px; color: #c4704b; }
+  .track-list { flex: 1; overflow-y: auto; padding: 2px 0; }
+  .track-list::-webkit-scrollbar { width: 4px; }
+  .track-list::-webkit-scrollbar-thumb { background: #2a2a2e; border-radius: 2px; }
+  .track-row {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 16px; cursor: pointer; transition: background 0.1s;
+  }
+  .track-row:hover { background: rgba(196,112,75,0.06); }
+  .track-row.playing { background: rgba(196,112,75,0.1); }
+  .track-num { font-size: 10px; color: #3a3a3a; width: 22px; text-align: right; font-variant-numeric: tabular-nums; }
+  .track-row.playing .track-num { color: #c4704b; }
+  .track-info { flex: 1; min-width: 0; }
+  .track-title { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .track-meta { font-size: 10px; color: #5a5a58; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .list-empty {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    font-size: 12px; color: #3a3a3a; text-align: center; padding: 40px; line-height: 1.7;
+  }
+
+  .player-bar {
+    display: flex; align-items: center; gap: 12px;
+    height: 56px; padding: 0 24px;
+    border-top: 1px solid #1e1e22; background: #141416;
+  }
+  .player-btn {
+    background: none; border: none; cursor: pointer;
+    color: #888; padding: 4px; transition: color 0.15s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .player-btn:hover { color: #e8e6e3; }
+  .player-btn svg { width: 20px; height: 20px; fill: currentColor; }
+  .player-btn.play-btn svg { width: 24px; height: 24px; }
+  .player-track-info { flex: 1; min-width: 0; }
+  .player-track-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .player-track-meta { font-size: 11px; color: #5a5a58; margin-top: 1px; }
+  .player-seek {
+    flex: 1; max-width: 280px; -webkit-appearance: none; appearance: none;
+    height: 3px; background: #2a2a2e; border-radius: 2px; outline: none; cursor: pointer;
+  }
+  .player-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; border-radius: 50%; background: #c4704b; cursor: pointer; }
+  .player-time { font-size: 11px; color: #5a5a58; font-variant-numeric: tabular-nums; min-width: 80px; text-align: right; }
+  .player-idle { font-size: 12px; color: #4a4a4a; }
+
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <a href="index.html">&larr; Prototypes</a>
+  <h1>Sonic Flux</h1>
+  <span class="status" id="status">Loading...</span>
+</div>
+
+<div class="main">
+  <div class="flux-area" id="flux-area">
+    <canvas id="flux"></canvas>
+  </div>
+  <div class="right-panel">
+    <div class="panel-header">
+      <span class="ph-label">Matching tracks</span>
+      <span class="ph-count" id="match-count"></span>
+    </div>
+    <div class="track-list" id="track-list">
+      <div class="list-empty">Touch bins on the diagram<br>to filter and discover tracks<br><br>
+        <span style="color:#4a4a4a;font-size:11px">
+          Each finger on a different column = AND<br>
+          Two fingers same column = OR<br>
+          Tap column header to swap dimension
+        </span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="player-bar">
+  <button class="player-btn" id="prev-btn">
+    <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+  </button>
+  <button class="player-btn play-btn" id="play-btn">
+    <svg viewBox="0 0 24 24" id="play-icon"><path d="M8 5v14l11-7z"/></svg>
+  </button>
+  <button class="player-btn" id="next-btn">
+    <svg viewBox="0 0 24 24"><path d="M16 18h2V6h-2zM6 18l8.5-6L6 6z"/></svg>
+  </button>
+  <div class="player-track-info" id="player-info">
+    <span class="player-idle">Touch the flux to begin</span>
+  </div>
+  <input type="range" class="player-seek" id="seek-bar" min="0" max="100" value="0">
+  <span class="player-time" id="player-time"></span>
+</div>
+
+<script>
+// ── Dimension pool ──
+var ALL_DIMS = [
+  { key: 'arousal',        label: 'Energy',    bins: ['Calm', 'Moderate', 'Intense'],     color: [200, 140, 90] },
+  { key: 'valence',        label: 'Mood',      bins: ['Dark', 'Neutral', 'Bright'],       color: [190, 170, 90] },
+  { key: 'acoustic',       label: 'Acoustic',  bins: ['Electronic', 'Hybrid', 'Organic'], color: [95, 155, 140] },
+  { key: 'danceable',      label: 'Groove',    bins: ['Static', 'Moderate', 'Groovy'],    color: [155, 120, 170] },
+  { key: 'hypnotic',       label: 'Hypnotic',  bins: ['Varied', 'Balanced', 'Hypnotic'],  color: [120, 145, 180] },
+  { key: 'radiant',        label: 'Radiance',  bins: ['Somber', 'Neutral', 'Radiant'],    color: [170, 130, 100] },
+  { key: 'energetic',      label: 'Drive',     bins: ['Still', 'Moving', 'Driving'],      color: [180, 120, 90] },
+  { key: 'contemplative',  label: 'Depth',     bins: ['Restless', 'Balanced', 'Deep'],    color: [110, 130, 165] },
+  { key: 'relaxed',        label: 'Relaxed',   bins: ['Tense', 'Neutral', 'Relaxed'],     color: [107, 155, 123] },
+  { key: 'aggressive',     label: 'Aggression',bins: ['Gentle', 'Moderate', 'Fierce'],    color: [165, 95, 95] }
+];
+
+var NUM_BINS = 3;
+var BIN_EDGES = [0, 0.333, 0.667, 1.001];
+var NODE_W = 18;
+var NODE_GAP = 10;
+var COL_PAD_X = 60;
+var COL_PAD_Y = 52;
+var HEADER_H = 28;
+
+// ── State ──
+var allTracks = [];
+var columns = [];      // [{dimIdx, x, nodes: [{y, h, count, tracks}]}]
+var trackBins = [];    // [trackIdx][colIdx] = binIdx
+var allFlows = [];     // [{colPair, srcBin, dstBin, count, tracks, srcX, srcY, srcH, dstX, dstY, dstH}]
+var filteredTracks = [];
+var filteredSet = new Set();
+
+// Selections: touch = temporary, mouse = persistent toggle
+var touchSelections = new Map();  // touchId → {col, bin}
+var mouseSelections = new Map();  // 'col,bin' → true
+
+var playlist = [];
+var currentIndex = -1;
+var playingIdx = -1;
+
+var canvas = document.getElementById('flux');
+var ctx = canvas.getContext('2d');
+var fluxArea = document.getElementById('flux-area');
+var W = 0, H = 0;
+
+// ── Helpers ──
+function esc(s) { var d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+function fmtTime(s) { return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); }
+
+function dimNorm(track, key) {
+  var v = track[key];
+  if (v === undefined || v === null) return 0.5;
+  if (key === 'valence' || key === 'arousal') return (v - 1) / 8;
+  return v;
+}
+
+// ── Init columns ──
+function initColumns() {
+  columns = [0, 1, 2, 3, 4].map(function(dimIdx) {
+    return { dimIdx: dimIdx, x: 0, nodes: [] };
+  });
+}
+
+// ── Compute all data ──
+function computeAll() {
+  assignBins();
+  computeNodes();
+  computeFlows();
+  layoutSankey();
+}
+
+function assignBins() {
+  trackBins = [];
+  for (var i = 0; i < allTracks.length; i++) {
+    var bins = [];
+    for (var c = 0; c < columns.length; c++) {
+      var val = dimNorm(allTracks[i], ALL_DIMS[columns[c].dimIdx].key);
+      var b = val < 0.333 ? 0 : val < 0.667 ? 1 : 2;
+      bins.push(b);
+    }
+    trackBins.push(bins);
+  }
+}
+
+function computeNodes() {
+  for (var c = 0; c < columns.length; c++) {
+    var counts = [0, 0, 0];
+    var lists = [[], [], []];
+    for (var i = 0; i < allTracks.length; i++) {
+      var b = trackBins[i][c];
+      counts[b]++;
+      lists[b].push(i);
+    }
+    columns[c].nodes = [];
+    for (var b = 0; b < NUM_BINS; b++) {
+      columns[c].nodes.push({ count: counts[b], tracks: lists[b], y: 0, h: 0 });
+    }
+  }
+}
+
+function computeFlows() {
+  allFlows = [];
+  for (var c = 0; c < columns.length - 1; c++) {
+    for (var s = 0; s < NUM_BINS; s++) {
+      for (var d = 0; d < NUM_BINS; d++) {
+        var tracks = [];
+        for (var i = 0; i < allTracks.length; i++) {
+          if (trackBins[i][c] === s && trackBins[i][c + 1] === d) tracks.push(i);
+        }
+        if (tracks.length > 0) {
+          allFlows.push({
+            colPair: c, srcBin: s, dstBin: d,
+            count: tracks.length, tracks: tracks,
+            srcX: 0, srcY: 0, srcH: 0, dstX: 0, dstY: 0, dstH: 0
+          });
+        }
+      }
+    }
+  }
+}
+
+function layoutSankey() {
+  if (!W) return;
+  var usableH = H - COL_PAD_Y * 2 - HEADER_H;
+  var colSpacing = columns.length > 1 ? (W - 2 * COL_PAD_X) / (columns.length - 1) : 0;
+  var total = allTracks.length || 1;
+
+  // Position nodes
+  for (var c = 0; c < columns.length; c++) {
+    columns[c].x = COL_PAD_X + c * colSpacing;
+    var totalGap = (NUM_BINS - 1) * NODE_GAP;
+    var nodeSpace = usableH - totalGap;
+    var y = COL_PAD_Y + HEADER_H;
+
+    for (var b = 0; b < NUM_BINS; b++) {
+      var h = Math.max(10, (columns[c].nodes[b].count / total) * nodeSpace);
+      columns[c].nodes[b].y = y;
+      columns[c].nodes[b].h = h;
+      y += h + NODE_GAP;
+    }
+  }
+
+  // Position flows (sort to minimize crossing)
+  allFlows.sort(function(a, b) {
+    if (a.colPair !== b.colPair) return a.colPair - b.colPair;
+    if (a.srcBin !== b.srcBin) return a.srcBin - b.srcBin;
+    return a.dstBin - b.dstBin;
+  });
+
+  var srcCur = {}, dstCur = {};
+  for (var c = 0; c < columns.length; c++) {
+    for (var b = 0; b < NUM_BINS; b++) {
+      srcCur[c + ',' + b] = columns[c].nodes[b].y;
+      dstCur[c + ',' + b] = columns[c].nodes[b].y;
+    }
+  }
+
+  for (var f = 0; f < allFlows.length; f++) {
+    var fl = allFlows[f];
+    var cp = fl.colPair;
+    var sn = columns[cp].nodes[fl.srcBin];
+    var dn = columns[cp + 1].nodes[fl.dstBin];
+
+    var fhSrc = (fl.count / (sn.count || 1)) * sn.h;
+    var fhDst = (fl.count / (dn.count || 1)) * dn.h;
+
+    fl.srcX = sn.x !== undefined ? columns[cp].x + NODE_W : 0;
+    fl.srcY = srcCur[cp + ',' + fl.srcBin];
+    fl.srcH = fhSrc;
+    fl.dstX = columns[cp + 1].x;
+    fl.dstY = dstCur[(cp + 1) + ',' + fl.dstBin];
+    fl.dstH = fhDst;
+
+    srcCur[cp + ',' + fl.srcBin] += fhSrc;
+    dstCur[(cp + 1) + ',' + fl.dstBin] += fhDst;
+  }
+}
+
+// ── Selection logic ──
+function getActiveSelections() {
+  var sel = new Map(); // col → Set of bins
+  touchSelections.forEach(function(hit) {
+    if (!sel.has(hit.col)) sel.set(hit.col, new Set());
+    sel.get(hit.col).add(hit.bin);
+  });
+  mouseSelections.forEach(function(_, key) {
+    var p = key.split(',');
+    var col = parseInt(p[0]), bin = parseInt(p[1]);
+    if (!sel.has(col)) sel.set(col, new Set());
+    sel.get(col).add(bin);
+  });
+  return sel;
+}
+
+function computeFiltered() {
+  var sel = getActiveSelections();
+  if (sel.size === 0) {
+    filteredTracks = [];
+    filteredSet = new Set();
+    return;
+  }
+  filteredTracks = [];
+  for (var i = 0; i < allTracks.length; i++) {
+    var match = true;
+    sel.forEach(function(bins, col) {
+      if (!bins.has(trackBins[i][col])) match = false;
+    });
+    if (match) filteredTracks.push(i);
+  }
+  filteredSet = new Set(filteredTracks);
+}
+
+// ── Hit testing ──
+function hitNode(sx, sy) {
+  for (var c = 0; c < columns.length; c++) {
+    for (var b = 0; b < NUM_BINS; b++) {
+      var n = columns[c].nodes[b];
+      var nx = columns[c].x;
+      if (sx >= nx - 10 && sx <= nx + NODE_W + 10 &&
+          sy >= n.y - 4 && sy <= n.y + n.h + 4) {
+        return { col: c, bin: b };
+      }
+    }
+  }
+  return null;
+}
+
+function hitHeader(sx, sy) {
+  for (var c = 0; c < columns.length; c++) {
+    var cx = columns[c].x + NODE_W / 2;
+    if (Math.abs(sx - cx) < 40 && sy >= COL_PAD_Y - 4 && sy <= COL_PAD_Y + HEADER_H) {
+      return c;
+    }
+  }
+  return -1;
+}
+
+// ── Dimension cycling ──
+function cycleDimension(colIdx) {
+  var usedDims = columns.map(function(c) { return c.dimIdx; });
+  var cur = columns[colIdx].dimIdx;
+  var next = cur;
+  do {
+    next = (next + 1) % ALL_DIMS.length;
+  } while (usedDims.indexOf(next) >= 0 && next !== cur);
+  if (next !== cur) {
+    columns[colIdx].dimIdx = next;
+    mouseSelections.forEach(function(_, key) {
+      if (key.startsWith(colIdx + ',')) mouseSelections.delete(key);
+    });
+    computeAll();
+    computeFiltered();
+    renderTrackList();
+  }
+}
+
+// ── Rendering ──
+function render() {
+  ctx.clearRect(0, 0, W, H);
+  if (!allTracks.length) return;
+
+  var sel = getActiveSelections();
+  var hasSelection = sel.size > 0;
+  var time = Date.now() * 0.001;
+
+  // ── Flows: base layer ──
+  for (var f = 0; f < allFlows.length; f++) {
+    var fl = allFlows[f];
+    var sc = ALL_DIMS[columns[fl.colPair].dimIdx].color;
+    var dc = ALL_DIMS[columns[fl.colPair + 1].dimIdx].color;
+    var r = Math.round(sc[0] * 0.5 + dc[0] * 0.5);
+    var g = Math.round(sc[1] * 0.5 + dc[1] * 0.5);
+    var b = Math.round(sc[2] * 0.5 + dc[2] * 0.5);
+    var alpha = hasSelection ? 0.04 : 0.12 + (fl.count / allTracks.length) * 0.4;
+
+    drawFlowBand(fl, 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')');
+  }
+
+  // ── Flows: highlighted layer ──
+  if (hasSelection) {
+    for (var f = 0; f < allFlows.length; f++) {
+      var fl = allFlows[f];
+      // Count highlighted tracks in this flow
+      var hlCount = 0;
+      for (var t = 0; t < fl.tracks.length; t++) {
+        if (filteredSet.has(fl.tracks[t])) hlCount++;
+      }
+      if (hlCount === 0) continue;
+
+      var ratio = hlCount / fl.count;
+      var pulse = 0.8 + Math.sin(time * 2) * 0.15;
+
+      // Draw highlighted portion
+      var sc = ALL_DIMS[columns[fl.colPair].dimIdx].color;
+      var dc = ALL_DIMS[columns[fl.colPair + 1].dimIdx].color;
+      var r = Math.round(sc[0] * 0.4 + dc[0] * 0.3 + 196 * 0.3);
+      var g = Math.round(sc[1] * 0.4 + dc[1] * 0.3 + 112 * 0.3);
+      var b = Math.round(sc[2] * 0.4 + dc[2] * 0.3 + 75 * 0.3);
+      var alpha = (0.2 + ratio * 0.4) * pulse;
+
+      drawFlowBand(fl, 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')');
+    }
+  }
+
+  // ── Nodes ──
+  for (var c = 0; c < columns.length; c++) {
+    var dim = ALL_DIMS[columns[c].dimIdx];
+    var isSelected = sel.has(c);
+    var selectedBins = isSelected ? sel.get(c) : null;
+
+    for (var b = 0; b < NUM_BINS; b++) {
+      var n = columns[c].nodes[b];
+      var nx = columns[c].x;
+      var binSelected = selectedBins && selectedBins.has(b);
+      var factor = 0.55 + b * 0.2;
+      var nr = Math.min(255, Math.round(dim.color[0] * factor));
+      var ng = Math.min(255, Math.round(dim.color[1] * factor));
+      var nb = Math.min(255, Math.round(dim.color[2] * factor));
+
+      var nodeAlpha = hasSelection ? (binSelected ? 0.85 : 0.2) : 0.55;
+
+      // Node fill
+      ctx.fillStyle = 'rgba(' + nr + ',' + ng + ',' + nb + ',' + nodeAlpha + ')';
+      ctx.fillRect(nx, n.y, NODE_W, n.h);
+
+      // Selected glow
+      if (binSelected) {
+        ctx.shadowColor = 'rgba(196, 112, 75, 0.5)';
+        ctx.shadowBlur = 10;
+        ctx.strokeStyle = 'rgba(196, 112, 75, 0.7)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(nx - 1, n.y - 1, NODE_W + 2, n.h + 2);
+        ctx.shadowBlur = 0;
+      }
+
+      // Bin label (right of node)
+      ctx.font = '9px system-ui';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = hasSelection
+        ? (binSelected ? 'rgba(' + nr + ',' + ng + ',' + nb + ',0.9)' : '#2a2a2e')
+        : 'rgba(' + nr + ',' + ng + ',' + nb + ',0.6)';
+      var labelX = nx + NODE_W + 6;
+      var labelY = n.y + n.h / 2;
+
+      // For rightmost columns, label on left
+      if (c === columns.length - 1) {
+        ctx.textAlign = 'right';
+        labelX = nx - 6;
+      }
+      ctx.fillText(dim.bins[b], labelX, labelY);
+
+      // Count label
+      ctx.font = '8px system-ui';
+      ctx.fillStyle = hasSelection
+        ? (binSelected ? '#c4704b' : '#1a1a1e')
+        : '#3a3a3a';
+      ctx.fillText(n.count, labelX, labelY + 11);
+    }
+  }
+
+  // ── Column headers ──
+  for (var c = 0; c < columns.length; c++) {
+    var dim = ALL_DIMS[columns[c].dimIdx];
+    var cx = columns[c].x + NODE_W / 2;
+    var isSelected = sel.has(c);
+
+    ctx.font = '11px system-ui';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = isSelected ? '#c4704b' : 'rgba(' + dim.color.join(',') + ',0.8)';
+    ctx.fillText(dim.label, cx, COL_PAD_Y + HEADER_H - 12);
+
+    // Tap hint
+    ctx.font = '8px system-ui';
+    ctx.fillStyle = '#2a2a2e';
+    ctx.fillText('tap to swap', cx, COL_PAD_Y + HEADER_H - 1);
+  }
+
+  // ── Selection count ──
+  if (hasSelection) {
+    var filterCount = 0;
+    sel.forEach(function(bins) { filterCount += bins.size; });
+    ctx.font = '10px system-ui';
+    ctx.fillStyle = '#c4704b';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(filteredTracks.length + ' tracks match', 12, H - 20);
+    ctx.font = '9px system-ui';
+    ctx.fillStyle = 'rgba(196,112,75,0.5)';
+    ctx.fillText(filterCount + ' bin' + (filterCount > 1 ? 's' : '') + ' selected across ' + sel.size + ' dimension' + (sel.size > 1 ? 's' : ''), 12, H - 8);
+  }
+}
+
+function drawFlowBand(fl, fillStyle) {
+  var cpx = (fl.srcX + fl.dstX) / 2;
+  ctx.beginPath();
+  ctx.moveTo(fl.srcX, fl.srcY);
+  ctx.bezierCurveTo(cpx, fl.srcY, cpx, fl.dstY, fl.dstX, fl.dstY);
+  ctx.lineTo(fl.dstX, fl.dstY + fl.dstH);
+  ctx.bezierCurveTo(cpx, fl.dstY + fl.dstH, cpx, fl.srcY + fl.srcH, fl.srcX, fl.srcY + fl.srcH);
+  ctx.closePath();
+  ctx.fillStyle = fillStyle;
+  ctx.fill();
+}
+
+// ── Track list ──
+function renderTrackList() {
+  var el = document.getElementById('track-list');
+  var countEl = document.getElementById('match-count');
+
+  if (!filteredTracks.length) {
+    countEl.textContent = '';
+    if (getActiveSelections().size > 0) {
+      el.innerHTML = '<div class="list-empty">No tracks match<br>all selected bins</div>';
+    } else {
+      el.innerHTML = '<div class="list-empty">Touch bins on the diagram<br>to filter and discover tracks<br><br>' +
+        '<span style="color:#4a4a4a;font-size:11px">' +
+        'Each finger on a different column = AND<br>' +
+        'Two fingers same column = OR<br>' +
+        'Tap column header to swap dimension</span></div>';
+    }
+    return;
+  }
+
+  countEl.textContent = filteredTracks.length + ' tracks';
+  playlist = filteredTracks.slice();
+  currentIndex = -1;
+
+  el.innerHTML = filteredTracks.slice(0, 200).map(function(idx, i) {
+    var t = allTracks[idx];
+    var playing = idx === playingIdx;
+    return '<div class="track-row' + (playing ? ' playing' : '') + '" data-idx="' + idx + '">' +
+      '<span class="track-num">' + (i + 1) + '</span>' +
+      '<div class="track-info">' +
+        '<div class="track-title">' + esc(t.title) + '</div>' +
+        '<div class="track-meta">' + esc(t.artist) + ' \u00b7 ' + esc(t.album) + '</div>' +
+      '</div></div>';
+  }).join('');
+
+  el.querySelectorAll('.track-row').forEach(function(row) {
+    row.addEventListener('click', function() {
+      var idx = parseInt(row.dataset.idx);
+      playTrackByIdx(idx);
+    });
+  });
+}
+
+// ── Audio ──
+var audio = new Audio();
+audio.addEventListener('ended', function() {
+  var pos = playlist.indexOf(playingIdx);
+  if (pos >= 0 && pos < playlist.length - 1) playTrackByIdx(playlist[pos + 1]);
+});
+var seeking = false;
+var seekBar = document.getElementById('seek-bar');
+seekBar.addEventListener('mousedown', function() { seeking = true; });
+seekBar.addEventListener('touchstart', function() { seeking = true; });
+seekBar.addEventListener('change', function() {
+  if (audio.duration) audio.currentTime = (seekBar.value / 100) * audio.duration;
+  seeking = false;
+});
+audio.addEventListener('timeupdate', function() {
+  var el = document.getElementById('player-time');
+  if (!audio.duration) { el.textContent = ''; return; }
+  if (!seeking) seekBar.value = (audio.currentTime / audio.duration) * 100;
+  el.textContent = fmtTime(audio.currentTime) + ' / ' + fmtTime(audio.duration);
+});
+audio.addEventListener('play', updatePlayIcon);
+audio.addEventListener('pause', updatePlayIcon);
+
+function updatePlayIcon() {
+  document.getElementById('play-icon').innerHTML = audio.paused
+    ? '<path d="M8 5v14l11-7z"/>'
+    : '<path d="M6 19h4V5H6zm8-14v14h4V5z"/>';
+}
+
+function playTrackByIdx(idx) {
+  playingIdx = idx;
+  currentIndex = playlist.indexOf(idx);
+  var t = allTracks[idx];
+  audio.src = '/music/' + encodeURI(t.file.replace(/.*\/music\//, ''));
+  audio.play();
+  document.getElementById('player-info').innerHTML =
+    '<div class="player-track-title">' + esc(t.title) + '</div>' +
+    '<div class="player-track-meta">' + esc(t.artist) + ' \u00b7 ' + esc(t.album) + '</div>';
+  renderTrackList();
+}
+
+document.getElementById('play-btn').addEventListener('click', function() {
+  if (!audio.src && playlist.length) { playTrackByIdx(playlist[0]); return; }
+  if (!audio.src) return;
+  audio.paused ? audio.play() : audio.pause();
+});
+document.getElementById('prev-btn').addEventListener('click', function() {
+  if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+  var pos = playlist.indexOf(playingIdx);
+  if (pos > 0) playTrackByIdx(playlist[pos - 1]);
+});
+document.getElementById('next-btn').addEventListener('click', function() {
+  var pos = playlist.indexOf(playingIdx);
+  if (pos >= 0 && pos < playlist.length - 1) playTrackByIdx(playlist[pos + 1]);
+});
+
+// ── Mouse input ──
+var mouseDownPos = null;
+
+canvas.addEventListener('mousedown', function(e) {
+  var rect = canvas.getBoundingClientRect();
+  mouseDownPos = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+});
+
+canvas.addEventListener('mouseup', function(e) {
+  if (!mouseDownPos) return;
+  var rect = canvas.getBoundingClientRect();
+  var sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+  if (Math.hypot(sx - mouseDownPos.x, sy - mouseDownPos.y) > 10) { mouseDownPos = null; return; }
+  mouseDownPos = null;
+
+  // Header tap
+  var hdr = hitHeader(sx, sy);
+  if (hdr >= 0) { cycleDimension(hdr); return; }
+
+  // Node tap → toggle
+  var hit = hitNode(sx, sy);
+  if (hit) {
+    var key = hit.col + ',' + hit.bin;
+    if (mouseSelections.has(key)) mouseSelections.delete(key);
+    else mouseSelections.set(key, true);
+    computeFiltered();
+    renderTrackList();
+    return;
+  }
+
+  // Empty tap → clear
+  mouseSelections.clear();
+  computeFiltered();
+  renderTrackList();
+});
+
+canvas.addEventListener('mousemove', function(e) {
+  var rect = canvas.getBoundingClientRect();
+  var sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+  var hit = hitNode(sx, sy) || hitHeader(sx, sy) >= 0;
+  canvas.style.cursor = hit ? 'pointer' : 'default';
+});
+
+// ── Touch input (multi-touch!) ──
+canvas.addEventListener('touchstart', function(e) {
+  e.preventDefault();
+  var rect = canvas.getBoundingClientRect();
+  for (var i = 0; i < e.changedTouches.length; i++) {
+    var t = e.changedTouches[i];
+    var sx = t.clientX - rect.left, sy = t.clientY - rect.top;
+
+    // Header tap
+    var hdr = hitHeader(sx, sy);
+    if (hdr >= 0) { cycleDimension(hdr); continue; }
+
+    // Node touch → add selection
+    var hit = hitNode(sx, sy);
+    if (hit) {
+      touchSelections.set(t.identifier, hit);
+    }
+  }
+  computeFiltered();
+  renderTrackList();
+}, { passive: false });
+
+canvas.addEventListener('touchmove', function(e) {
+  e.preventDefault();
+  // Touches stay on their initial nodes — no move tracking needed for selection
+}, { passive: false });
+
+canvas.addEventListener('touchend', function(e) {
+  e.preventDefault();
+  for (var i = 0; i < e.changedTouches.length; i++) {
+    touchSelections.delete(e.changedTouches[i].identifier);
+  }
+  computeFiltered();
+  renderTrackList();
+}, { passive: false });
+
+canvas.addEventListener('touchcancel', function(e) {
+  for (var i = 0; i < e.changedTouches.length; i++) {
+    touchSelections.delete(e.changedTouches[i].identifier);
+  }
+  computeFiltered();
+  renderTrackList();
+});
+
+// ── Resize ──
+function resize() {
+  var rect = fluxArea.getBoundingClientRect();
+  W = rect.width;
+  H = rect.height;
+  canvas.width = W * devicePixelRatio;
+  canvas.height = H * devicePixelRatio;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  if (allTracks.length) {
+    layoutSankey();
+  }
+}
+
+// ── Main loop ──
+function animate() {
+  render();
+  requestAnimationFrame(animate);
+}
+
+// ── Init ──
+async function init() {
+  resize();
+  initColumns();
+
+  try {
+    var res = await fetch('/api/tracks');
+    var data = await res.json();
+    allTracks = Array.isArray(data) ? data : (data.tracks || []);
+    document.getElementById('status').textContent = allTracks.length + ' tracks';
+    computeAll();
+  } catch (e) {
+    document.getElementById('status').textContent = 'Failed to load';
+  }
+
+  requestAnimationFrame(animate);
+}
+
+window.addEventListener('resize', resize);
+init();
+</script>
+</body>
+</html>

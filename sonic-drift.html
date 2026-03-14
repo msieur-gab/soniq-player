@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Soniq Lab — Sonic Drift</title>
+<style>
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #08080c; color: #e8e6e3;
+    height: 100vh; width: 100vw; overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    touch-action: none;
+    user-select: none; -webkit-user-select: none;
+  }
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: 9999;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    background-repeat: repeat; background-size: 256px 256px; opacity: 0.4;
+  }
+
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .blend-bar {
+    position: fixed; top: 14px; left: 20px; z-index: 10;
+    display: flex; align-items: center; gap: 8px;
+    pointer-events: none;
+  }
+  .blend-label {
+    font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase;
+    transition: opacity 0.4s;
+  }
+  .blend-label.surface { color: #c4704b; }
+  .blend-label.deep { color: #6b8fa3; }
+  .blend-track {
+    width: 50px; height: 3px; background: #1a1a1e; border-radius: 2px;
+    position: relative;
+  }
+  .blend-dot {
+    position: absolute; top: -3px;
+    width: 9px; height: 9px; border-radius: 50%;
+    background: #c4704b; transition: left 0.1s, background 0.4s;
+  }
+
+  .back {
+    position: fixed; top: 14px; right: 20px; z-index: 10;
+    color: #3a3a3a; text-decoration: none; font-size: 11px;
+    transition: color 0.2s;
+  }
+  .back:hover { color: #e8e6e3; }
+
+  .axis-label {
+    position: fixed; z-index: 10; font-size: 9px;
+    pointer-events: none; letter-spacing: 0.05em;
+    transition: opacity 0.5s, color 0.5s;
+  }
+  .ax-l { left: 14px; top: 50%; transform: translateY(-50%) rotate(-90deg); }
+  .ax-r { right: 14px; top: 50%; transform: translateY(-50%) rotate(90deg); }
+  .ax-t { top: 40px; left: 50%; transform: translateX(-50%); }
+  .ax-b { bottom: 62px; left: 50%; transform: translateX(-50%); }
+
+  .player {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 100;
+    height: 52px; background: rgba(8, 8, 12, 0.88);
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    border-top: 1px solid #151518;
+    display: flex; align-items: center;
+    padding: 0 20px; gap: 14px;
+    transform: translateY(100%);
+    transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .player.show { transform: translateY(0); }
+  .player-progress {
+    position: absolute; top: -1px; left: 0;
+    height: 2px; background: #c4704b;
+    transition: width 0.25s linear;
+  }
+  .player-btn {
+    width: 32px; height: 32px;
+    background: none; border: 1px solid #2a2a2e; border-radius: 50%;
+    color: #e8e6e3; font-size: 13px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: border-color 0.2s; flex-shrink: 0;
+  }
+  .player-btn:hover { border-color: #c4704b; }
+  .player-info { flex: 1; min-width: 0; }
+  .player-title { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .player-artist { font-size: 10px; color: #5a5a58; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .player-time { font-size: 9px; color: #3a3a3a; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+  .intro {
+    position: fixed; inset: 0; z-index: 200;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    pointer-events: none;
+    opacity: 1; transition: opacity 1.8s ease;
+  }
+  .intro.gone { opacity: 0; }
+  .intro-title {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-weight: 400; font-size: 24px;
+    color: #c4704b; opacity: 0.6; margin-bottom: 12px;
+  }
+  .intro-sub { font-size: 12px; color: #4a4a4a; }
+  .intro-hint { font-size: 10px; color: #2a2a2e; margin-top: 5px; }
+
+  .finger-hint {
+    position: fixed; top: 50%; left: 50%; z-index: 150;
+    transform: translate(-50%, -50%);
+    font-size: 11px; color: #4a4a4a;
+    pointer-events: none;
+    opacity: 0; transition: opacity 0.6s;
+  }
+  .finger-hint.show { opacity: 1; }
+
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+
+<div class="blend-bar">
+  <span class="blend-label surface" id="blS">surface</span>
+  <div class="blend-track"><div class="blend-dot" id="blD" style="left:0"></div></div>
+  <span class="blend-label deep" id="blDp">deep</span>
+</div>
+<a href="/" class="back">← back</a>
+
+<div class="axis-label ax-l" id="axL">melancholic</div>
+<div class="axis-label ax-r" id="axR">joyful</div>
+<div class="axis-label ax-t" id="axT">intense</div>
+<div class="axis-label ax-b" id="axB">calm</div>
+
+<div class="player" id="player">
+  <div class="player-progress" id="prog"></div>
+  <button class="player-btn" id="ppBtn">▶</button>
+  <div class="player-info">
+    <div class="player-title" id="pTitle">—</div>
+    <div class="player-artist" id="pArtist">—</div>
+  </div>
+  <div class="player-time" id="pTime">0:00</div>
+</div>
+
+<div class="intro" id="intro">
+  <div class="intro-title">Sonic Drift</div>
+  <div class="intro-sub" id="introSub">loading…</div>
+  <div class="intro-hint">place fingers to attract · twist to shift dimensions · tap to play</div>
+</div>
+
+<div class="finger-hint" id="fHint">rotate two fingers to shift emotional axes</div>
+
+<script>
+(function () {
+'use strict';
+
+/* ── constants ────────────────────────────────────────── */
+var MX = 50, MY = 55;
+var PLAYER_H = 52;
+var SPRING_K  = 0.006;          // attraction spring
+var HOME_K    = 0.022;          // spring back to home
+var DAMPING   = 0.91;
+var ORBIT_V   = 0.35;           // tangential orbit speed
+var ATTRACT_R = 360;            // max attraction radius
+var MIN_ORBIT = 22;             // min orbit radius around finger
+var TRAIL_N   = 10;
+var DOT_R     = 2.2;
+var DOT_R_MAX = 4.8;
+var AMBIENT_A = 0.14;
+var TAP_R     = 28;
+var SPEED_THRESH = 0.3;         // min speed to show trail/glow
+
+/* ── elements ─────────────────────────────────────────── */
+var cv  = document.getElementById('c');
+var cx  = cv.getContext('2d');
+var $blS = document.getElementById('blS'), $blDp = document.getElementById('blDp');
+var $blD = document.getElementById('blD');
+var $axL = document.getElementById('axL'), $axR = document.getElementById('axR');
+var $axT = document.getElementById('axT'), $axB = document.getElementById('axB');
+var $player = document.getElementById('player');
+var $prog = document.getElementById('prog');
+var $ppBtn = document.getElementById('ppBtn');
+var $pTitle = document.getElementById('pTitle');
+var $pArtist = document.getElementById('pArtist');
+var $pTime = document.getElementById('pTime');
+var $intro = document.getElementById('intro');
+var $introSub = document.getElementById('introSub');
+var $fHint = document.getElementById('fHint');
+
+/* ── state ────────────────────────────────────────────── */
+var W, H;
+var tracks = [], pts = [];
+var pointers = new Map();       // pointerId → { x, y, t0, ox, oy, moved, hadCompanion, orbitCount }
+var axisBlend = 0;              // 0=surface, 1=deep
+var lastAngle = null;           // two-finger rotation tracking
+var cur = null;
+var audio = new Audio();
+var playing = false;
+var recent = [];
+var introUp = true;
+var hintShown = false;
+var hintTimer = null;
+
+/* ── helpers ──────────────────────────────────────────── */
+function lerp(a, b, t) { return a + (b - a) * t; }
+function ease(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+function dist2(ax, ay, bx, by) { var dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; }
+function dist(ax, ay, bx, by) { return Math.sqrt(dist2(ax, ay, bx, by)); }
+function fmtTime(s) {
+  if (!s || !isFinite(s)) return '0:00';
+  var m = Math.floor(s / 60), ss = Math.floor(s % 60);
+  return m + ':' + (ss < 10 ? '0' : '') + ss;
+}
+
+/* ── resize ───────────────────────────────────────────── */
+function resize() {
+  var dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  cv.width = W * dpr;
+  cv.height = H * dpr;
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (pts.length) updateHomes();
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ── data ─────────────────────────────────────────────── */
+function loadTracks() {
+  fetch('/api/tracks').then(function (r) { return r.json(); })
+  .then(function (data) {
+    tracks = data;
+    $introSub.textContent = tracks.length + ' tracks · place fingers to explore';
+
+    pts = tracks.map(function (t, i) {
+      var val  = t.valence || 5;
+      var aro  = t.arousal || 5;
+      var cont = t.contemplative != null ? t.contemplative : 0.5;
+      var hyp  = t.hypnotic != null ? t.hypnotic : 0.5;
+      var rad  = t.radiant != null ? t.radiant : 0.5;
+      var ener = t.energetic != null ? t.energetic : 0.5;
+
+      var hue = 220 - ((val - 1) / 8) * 190;
+      var sat = 35 + ener * 55;
+      var lit = 28 + rad * 37;
+
+      return {
+        i: i, t: t,
+        sx: (val - 1) / 8,
+        sy: (aro - 1) / 8,
+        dx: 1 - cont,
+        dy: hyp,
+        hx: 0, hy: 0,               // home (canvas coords)
+        x: 0, y: 0,                  // current
+        vx: 0, vy: 0,
+        trail: [],
+        hue: hue, sat: sat, lit: lit,
+        phase: Math.random() * Math.PI * 2
+      };
+    });
+
+    updateHomes();
+    // snap current position to home
+    for (var i = 0; i < pts.length; i++) {
+      pts[i].x = pts[i].hx;
+      pts[i].y = pts[i].hy;
+    }
+
+    setTimeout(function () { if (introUp) { $intro.classList.add('gone'); introUp = false; } }, 5500);
+  })
+  .catch(function () { $introSub.textContent = 'could not load tracks'; });
+}
+
+/* ── home positions ───────────────────────────────────── */
+function updateHomes() {
+  var et = ease(axisBlend);
+  var w = W - 2 * MX;
+  var h = H - MY - PLAYER_H - 10 - MY;
+
+  for (var i = 0; i < pts.length; i++) {
+    var p = pts[i];
+    var nx = lerp(p.sx, p.dx, et);
+    var ny = lerp(p.sy, p.dy, et);
+    p.hx = MX + nx * w;
+    p.hy = MY + (1 - ny) * h;
+  }
+}
+
+/* ── physics ──────────────────────────────────────────── */
+function physics(now) {
+  var fingers = [];
+  pointers.forEach(function (v) { v.orbitCount = 0; fingers.push(v); });
+  var hasFingers = fingers.length > 0;
+
+  for (var i = 0; i < pts.length; i++) {
+    var p = pts[i];
+    var fx = 0, fy = 0;
+
+    if (hasFingers) {
+      // find closest finger to home position (emotional match)
+      var bestD2 = Infinity, bestF = null, secondD2 = Infinity;
+      for (var fi = 0; fi < fingers.length; fi++) {
+        var d2 = dist2(p.hx, p.hy, fingers[fi].x, fingers[fi].y);
+        if (d2 < bestD2) {
+          secondD2 = bestD2;
+          bestD2 = d2;
+          bestF = fingers[fi];
+        } else if (d2 < secondD2) {
+          secondD2 = d2;
+        }
+      }
+
+      var bestD = Math.sqrt(bestD2);
+
+      // attraction strength: falls off with emotional distance
+      var strength = Math.max(0, 1 - bestD / ATTRACT_R);
+      strength *= strength; // quadratic falloff
+
+      if (strength > 0.01) {
+        bestF.orbitCount++;
+
+        var tx = bestF.x, ty = bestF.y;
+        var toX = tx - p.x, toY = ty - p.y;
+        var screenD = Math.sqrt(toX * toX + toY * toY) || 1;
+
+        // radial spring toward finger
+        var radial = SPRING_K * strength;
+        fx += toX * radial;
+        fy += toY * radial;
+
+        // tangential orbit (spiral, not collapse)
+        var orbitF = Math.max(0, 1 - screenD / 160) * ORBIT_V * strength;
+        var ang = Math.atan2(p.y - ty, p.x - tx);
+        var dir = p.phase > Math.PI ? 1 : -1; // alternating spiral direction
+        fx += Math.cos(ang + (Math.PI / 2) * dir) * orbitF;
+        fy += Math.sin(ang + (Math.PI / 2) * dir) * orbitF;
+
+        // prevent collapse — push out at minimum orbit radius
+        var minR = MIN_ORBIT + bestD * 0.12;
+        if (screenD < minR) {
+          var push = (minR - screenD) * 0.04 * strength;
+          fx += Math.cos(ang) * push;
+          fy += Math.sin(ang) * push;
+        }
+      } else {
+        // too far from any finger — spring home
+        fx += (p.hx - p.x) * HOME_K;
+        fy += (p.hy - p.y) * HOME_K;
+      }
+    } else {
+      // no fingers — spring home
+      fx += (p.hx - p.x) * HOME_K;
+      fy += (p.hy - p.y) * HOME_K;
+    }
+
+    p.vx = (p.vx + fx) * DAMPING;
+    p.vy = (p.vy + fy) * DAMPING;
+    p.x += p.vx;
+    p.y += p.vy;
+
+    // trail
+    var speed2 = p.vx * p.vx + p.vy * p.vy;
+    if (speed2 > SPEED_THRESH * SPEED_THRESH) {
+      p.trail.push({ x: p.x, y: p.y });
+      if (p.trail.length > TRAIL_N) p.trail.shift();
+    } else if (p.trail.length > 0) {
+      p.trail.shift(); // drain trail when stopped
+    }
+  }
+}
+
+/* ── pointer events ───────────────────────────────────── */
+cv.addEventListener('pointerdown', onDown);
+cv.addEventListener('pointermove', onMove);
+cv.addEventListener('pointerup', onUp);
+cv.addEventListener('pointercancel', onUp);
+
+function onDown(e) {
+  e.preventDefault();
+  if (introUp) { $intro.classList.add('gone'); introUp = false; }
+
+  // mark existing pointers as having companions
+  pointers.forEach(function (p) { p.hadCompanion = true; });
+
+  pointers.set(e.pointerId, {
+    x: e.clientX, y: e.clientY,
+    t0: performance.now(),
+    ox: e.clientX, oy: e.clientY,
+    moved: false,
+    hadCompanion: pointers.size > 0,
+    orbitCount: 0
+  });
+
+  // show rotation hint on first two-finger touch
+  if (pointers.size === 2 && !hintShown) {
+    hintShown = true;
+    $fHint.classList.add('show');
+    hintTimer = setTimeout(function () { $fHint.classList.remove('show'); }, 2800);
+  }
+}
+
+function onMove(e) {
+  var ptr = pointers.get(e.pointerId);
+  if (!ptr) return;
+  e.preventDefault();
+
+  ptr.x = e.clientX;
+  ptr.y = e.clientY;
+
+  if (dist(e.clientX, e.clientY, ptr.ox, ptr.oy) > 14) ptr.moved = true;
+
+  // two-finger rotation → axis blend
+  if (pointers.size === 2) {
+    var arr = [];
+    pointers.forEach(function (v) { arr.push(v); });
+    var angle = Math.atan2(arr[1].y - arr[0].y, arr[1].x - arr[0].x);
+
+    if (lastAngle !== null) {
+      var delta = angle - lastAngle;
+      // normalize to [-π, π]
+      while (delta > Math.PI) delta -= 2 * Math.PI;
+      while (delta < -Math.PI) delta += 2 * Math.PI;
+
+      axisBlend = clamp(axisBlend + delta / Math.PI, 0, 1);
+      updateHomes();
+      updateAxisUI();
+    }
+    lastAngle = angle;
+  }
+}
+
+function onUp(e) {
+  var ptr = pointers.get(e.pointerId);
+  if (!ptr) return;
+
+  var elapsed = performance.now() - ptr.t0;
+  if (!ptr.moved && elapsed < 350 && !ptr.hadCompanion) {
+    onTap(ptr.x, ptr.y);
+  }
+
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) lastAngle = null;
+}
+
+function onTap(x, y) {
+  // find nearest particle by CURRENT screen position
+  var bestD = TAP_R * TAP_R, bestIdx = -1;
+  for (var i = 0; i < pts.length; i++) {
+    var d = dist2(pts[i].x, pts[i].y, x, y);
+    if (d < bestD) { bestD = d; bestIdx = i; }
+  }
+  if (bestIdx >= 0) playTrack(pts[bestIdx].t, bestIdx);
+}
+
+/* ── keyboard + wheel (desktop fallback) ──────────────── */
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'd' || e.key === 'D') {
+    axisBlend = axisBlend < 0.5 ? 1 : 0;
+    updateHomes(); updateAxisUI();
+  }
+  if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+});
+
+cv.addEventListener('wheel', function (e) {
+  e.preventDefault();
+  axisBlend = clamp(axisBlend + e.deltaY * 0.001, 0, 1);
+  updateHomes(); updateAxisUI();
+}, { passive: false });
+
+/* ── audio ────────────────────────────────────────────── */
+audio.addEventListener('ended', autoNext);
+audio.addEventListener('timeupdate', function () {
+  if (!audio.duration) return;
+  $prog.style.width = (audio.currentTime / audio.duration * 100) + '%';
+  $pTime.textContent = fmtTime(audio.currentTime) + ' / ' + fmtTime(audio.duration);
+});
+
+$ppBtn.addEventListener('click', togglePlay);
+
+function togglePlay() {
+  if (!cur) return;
+  if (playing) { audio.pause(); playing = false; $ppBtn.textContent = '▶'; }
+  else { audio.play(); playing = true; $ppBtn.textContent = '⏸'; }
+}
+
+function playTrack(t, idx) {
+  cur = { track: t, idx: idx };
+  audio.src = '/music/' + encodeURI(t.file.replace(/.*\/music\//, ''));
+  audio.play().catch(function () {});
+  playing = true;
+  $pTitle.textContent = t.title;
+  $pArtist.textContent = t.artist;
+  $ppBtn.textContent = '⏸';
+  $player.classList.add('show');
+  $prog.style.width = '0%';
+  recent.push(idx);
+  if (recent.length > 30) recent.shift();
+}
+
+function autoNext() {
+  if (!cur) return;
+  var cp = pts[cur.idx];
+  var best = -1, bestD = Infinity;
+  for (var i = 0; i < pts.length; i++) {
+    if (i === cur.idx || recent.indexOf(i) !== -1) continue;
+    var d = dist2(cp.x, cp.y, pts[i].x, pts[i].y);
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  if (best < 0) { recent = []; return autoNext(); }
+  if (best >= 0) playTrack(pts[best].t, best);
+}
+
+/* ── axis UI ──────────────────────────────────────────── */
+function updateAxisUI() {
+  var deep = axisBlend > 0.5;
+  var clarity = Math.abs(axisBlend - 0.5) * 2;
+  var col = deep ? '#6b8fa3' : '#333';
+  var opa = 0.15 + clarity * 0.3;
+
+  $axL.textContent = deep ? 'contemplative' : 'melancholic';
+  $axR.textContent = deep ? 'restless'      : 'joyful';
+  $axT.textContent = deep ? 'hypnotic'      : 'intense';
+  $axB.textContent = deep ? 'varied'        : 'calm';
+  [$axL, $axR, $axT, $axB].forEach(function (el) {
+    el.style.opacity = opa;
+    el.style.color = col;
+  });
+
+  // blend indicator
+  $blS.style.opacity = 0.3 + (1 - axisBlend) * 0.5;
+  $blDp.style.opacity = 0.3 + axisBlend * 0.5;
+  $blD.style.left = (axisBlend * 41) + 'px';
+  $blD.style.background = deep ? '#6b8fa3' : '#c4704b';
+}
+
+/* ── render ───────────────────────────────────────────── */
+function render(now) {
+  requestAnimationFrame(render);
+  if (!pts.length) return;
+
+  physics(now);
+
+  cx.clearRect(0, 0, W, H);
+
+  // background
+  var bg = cx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, 'rgb(' + (lerp(10, 8, axisBlend)|0) + ',' + (lerp(10, 8, axisBlend)|0) + ',' + (lerp(18, 26, axisBlend)|0) + ')');
+  bg.addColorStop(1, 'rgb(' + (lerp(12, 10, axisBlend)|0) + ',' + (lerp(10, 6, axisBlend)|0) + ',' + (lerp(14, 16, axisBlend)|0) + ')');
+  cx.fillStyle = bg;
+  cx.fillRect(0, 0, W, H);
+
+  // === trails ===
+  for (var i = 0; i < pts.length; i++) {
+    var p = pts[i];
+    if (p.trail.length < 2) continue;
+    for (var j = 0; j < p.trail.length; j++) {
+      var age = j / (p.trail.length - 1);
+      var ta = age * 0.2;
+      if (ta < 0.01) continue;
+      cx.beginPath();
+      cx.arc(p.trail[j].x, p.trail[j].y, 1 + age * 0.8, 0, 6.283);
+      cx.fillStyle = 'hsla(' + p.hue + ',' + p.sat + '%,' + p.lit + '%,' + ta + ')';
+      cx.fill();
+    }
+  }
+
+  // === particles ===
+  for (var i = 0; i < pts.length; i++) {
+    var p = pts[i];
+    var spd = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+    var active = spd > SPEED_THRESH;
+
+    var r = active ? DOT_R + Math.min(spd * 0.7, DOT_R_MAX - DOT_R) : DOT_R;
+    var a = active ? AMBIENT_A + Math.min(spd * 0.18, 0.72) : AMBIENT_A;
+
+    // intensity modulation at rest
+    if (!active) {
+      var intensity = Math.abs(p.sx - 0.5) * 2;
+      a += intensity * 0.05;
+      r += intensity * 0.3;
+    }
+
+    // playing track always visible
+    if (cur && i === cur.idx) { a = Math.max(a, 0.3); r = Math.max(r, DOT_R + 1); }
+
+    // glow halo when drifting fast
+    if (active && spd > 1.2) {
+      var gr = r * 3.5;
+      var g2 = cx.createRadialGradient(p.x, p.y, 0, p.x, p.y, gr);
+      g2.addColorStop(0, 'hsla(' + p.hue + ',' + p.sat + '%,' + p.lit + '%,' + (a * 0.3) + ')');
+      g2.addColorStop(1, 'hsla(' + p.hue + ',' + p.sat + '%,' + p.lit + '%,0)');
+      cx.fillStyle = g2;
+      cx.beginPath();
+      cx.arc(p.x, p.y, gr, 0, 6.283);
+      cx.fill();
+    }
+
+    // core dot
+    cx.beginPath();
+    cx.arc(p.x, p.y, r, 0, 6.283);
+    cx.fillStyle = 'hsla(' + p.hue + ',' + p.sat + '%,' + p.lit + '%,' + a + ')';
+    cx.fill();
+  }
+
+  // === finger glows ===
+  pointers.forEach(function (ptr) {
+    var cnt = ptr.orbitCount || 0;
+    var glowR = 55 + cnt * 0.35;
+
+    // warm amber glow
+    var g = cx.createRadialGradient(ptr.x, ptr.y, 0, ptr.x, ptr.y, glowR);
+    g.addColorStop(0, 'rgba(196,112,75,0.14)');
+    g.addColorStop(0.4, 'rgba(196,112,75,0.05)');
+    g.addColorStop(1, 'rgba(196,112,75,0)');
+    cx.fillStyle = g;
+    cx.beginPath();
+    cx.arc(ptr.x, ptr.y, glowR, 0, 6.283);
+    cx.fill();
+
+    // finger dot
+    cx.beginPath();
+    cx.arc(ptr.x, ptr.y, 5, 0, 6.283);
+    cx.fillStyle = 'rgba(196,112,75,0.45)';
+    cx.fill();
+    cx.beginPath();
+    cx.arc(ptr.x, ptr.y, 2.5, 0, 6.283);
+    cx.fillStyle = 'rgba(196,112,75,0.7)';
+    cx.fill();
+
+    // orbit count
+    if (cnt > 0) {
+      cx.save();
+      cx.shadowColor = 'rgba(0,0,0,0.6)';
+      cx.shadowBlur = 3;
+      cx.font = '10px system-ui';
+      cx.fillStyle = 'rgba(196,112,75,0.45)';
+      cx.fillText(cnt, ptr.x + 10, ptr.y - 10);
+      cx.restore();
+    }
+  });
+
+  // === breathing (playing track) ===
+  if (cur && playing) {
+    var p = pts[cur.idx];
+    var b = Math.sin(now * 0.0028) * 0.5 + 0.5;
+    var br = DOT_R_MAX + b * 5;
+
+    var g3 = cx.createRadialGradient(p.x, p.y, 0, p.x, p.y, br * 5);
+    g3.addColorStop(0, 'hsla(' + p.hue + ',' + p.sat + '%,' + p.lit + '%,' + (0.1 + b * 0.2) + ')');
+    g3.addColorStop(0.5, 'hsla(' + p.hue + ',' + p.sat + '%,' + p.lit + '%,' + (0.03 + b * 0.06) + ')');
+    g3.addColorStop(1, 'hsla(' + p.hue + ',' + p.sat + '%,' + p.lit + '%,0)');
+    cx.fillStyle = g3;
+    cx.beginPath();
+    cx.arc(p.x, p.y, br * 5, 0, 6.283);
+    cx.fill();
+
+    cx.beginPath();
+    cx.arc(p.x, p.y, br, 0, 6.283);
+    cx.fillStyle = 'hsla(' + p.hue + ',' + p.sat + '%,' + p.lit + '%,' + (0.5 + b * 0.4) + ')';
+    cx.fill();
+  }
+
+  // === closest particle label (near each finger, when slow-ish) ===
+  pointers.forEach(function (ptr) {
+    var bestD = 900, bestP = null; // 30px squared
+    for (var i = 0; i < pts.length; i++) {
+      var d = dist2(pts[i].x, pts[i].y, ptr.x, ptr.y);
+      if (d < bestD) { bestD = d; bestP = pts[i]; }
+    }
+    if (bestP && bestD < 900) {
+      var side = ptr.x > bestP.x ? -1 : 1;
+      var lx = bestP.x + side * 10;
+      cx.save();
+      cx.shadowColor = 'rgba(0,0,0,0.7)';
+      cx.shadowBlur = 4;
+      cx.textAlign = side === 1 ? 'left' : 'right';
+      cx.font = '11px system-ui';
+      cx.fillStyle = 'rgba(232,230,227,0.7)';
+      cx.fillText(bestP.t.title, lx, bestP.y - 4);
+      cx.font = '9px system-ui';
+      cx.fillStyle = 'rgba(90,90,88,0.6)';
+      cx.fillText(bestP.t.artist, lx, bestP.y + 9);
+      cx.restore();
+    }
+  });
+}
+
+/* ── init ─────────────────────────────────────────────── */
+loadTracks();
+updateAxisUI();
+requestAnimationFrame(render);
+
+})();
+</script>
+</body>
+</html>
